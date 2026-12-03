@@ -1,6 +1,8 @@
+import { createListenerLifecycle } from "../utils/listener-lifecycle.js";
+import { renderMeasurementTable } from "./measurement-table.js";
 import {
   displayNumber, measurementKey, measurementUnits, normalizeCalibration,
-  referenceCalibration, resultColumns, resultRows, resultsCsv, scaleWidth,
+  referenceCalibration, resultsCsv, scaleWidth,
 } from "./analytics-data.js";
 import { drawImageCanvas, fitCanvas } from "./analytics-renderer.js";
 import { createAnalysisBundle } from "./analysis-bundle.js";
@@ -99,7 +101,7 @@ export function createAnalyticsController({ root, imageState, annotationState, m
   const maskCanvas = element("MaskCanvas");
   const referenceCanvas = element("ReferenceCanvas");
   const coordinateInputs = ["X1", "Y1", "X2", "Y2"].map(element);
-  const listeners = [];
+  const { listen: on, clear: clearListeners } = createListenerLifecycle();
   let active = false;
   let destroyed = false;
   let currentKey = "";
@@ -124,11 +126,6 @@ export function createAnalyticsController({ root, imageState, annotationState, m
   const benchmarkFigure = createBenchmarkFigure({ root, onChange: () => {
     if (!destroyed) renderHeader();
   } });
-
-  function on(target, event, handler) {
-    target.addEventListener(event, handler);
-    listeners.push(() => target.removeEventListener(event, handler));
-  }
 
   function calibration() {
     return normalizeCalibration(imageState.calibration, imageState.imageSize);
@@ -193,29 +190,10 @@ export function createAnalyticsController({ root, imageState, annotationState, m
 
   function renderTable() {
     const currentCalibration = resultCalibration();
-    const head = element("Table").querySelector("thead");
-    const body = element("Table").querySelector("tbody");
-    head.replaceChildren(); body.replaceChildren();
-    const headingRow = documentRoot.createElement("tr");
-    for (const name of resultColumns(currentCalibration)) {
-      const cell = documentRoot.createElement("th"); cell.scope = "col"; cell.textContent = name;
-      headingRow.append(cell);
-    }
-    head.append(headingRow);
-    resultRows(result, currentCalibration).forEach((values, index) => {
-      const strand = result.per_strand[index];
-      const row = documentRoot.createElement("tr");
-      row.tabIndex = 0; row.dataset.strandId = String(strand.strand_id);
+    renderMeasurementTable(element("Table"), result?.image_id, result?.per_strand || [], currentCalibration, (row, strand) => {
+      row.tabIndex = 0;
       row.setAttribute("aria-label", `Strand ${strand.strand_id}. Select this results row.`);
       row.setAttribute("aria-selected", String(selectedStrand === strand.strand_id));
-      if (strand.low_transect_count) row.classList.add("analytics-low-count");
-      values.forEach((value, column) => {
-        const cell = documentRoot.createElement("td");
-        cell.textContent = typeof value === "number" && column >= 4 ? displayNumber(value, 8) : value == null ? "—" : String(value);
-        cell.title = value == null ? "No value" : String(value);
-        row.append(cell);
-      });
-      body.append(row);
     });
     element("TableEmpty").hidden = Boolean(result?.per_strand.length);
     element("TableEmpty").textContent = result ? "No measurable strands were found in this mask." : "Run an analysis to populate the results.";
@@ -608,7 +586,8 @@ export function createAnalyticsController({ root, imageState, annotationState, m
       savedAnalysisViewer.destroy();
       benchmarkFigure.destroy();
       if (resizeFrame != null) windowRoot.cancelAnimationFrame(resizeFrame);
-      listeners.forEach((remove) => remove()); root.replaceChildren();
+      clearListeners();
+      root.replaceChildren();
     },
   });
 }

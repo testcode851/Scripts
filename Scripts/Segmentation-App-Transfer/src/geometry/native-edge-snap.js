@@ -79,7 +79,12 @@ function impulseClippedPatch({ width, height, gray }, { minX, minY, maxX, maxY }
   return { left, top, stride, pixels };
 }
 
-/** Search native 16-bit samples using a patch around the cursor. */
+/**
+ * @param {{x: number, y: number}} point Cursor in original image pixels.
+ * @param {import("../image/image-processing.js").NativeAnalysis} analysis
+ * @param {{minX: number, maxX: number, minY: number, maxY: number, anchorX: number, anchorY: number}} bounds
+ * @param {number} threshold Edge control value on the 0–255 scale, relative to local contrast and noise.
+ */
 export function findNativeEdge(point, analysis, bounds, threshold) {
   const { minX, minY, maxX, maxY, anchorX, anchorY } = bounds;
   if (maxX < minX || maxY < minY) return point;

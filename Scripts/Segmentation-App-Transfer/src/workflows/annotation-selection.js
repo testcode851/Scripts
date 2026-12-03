@@ -1,5 +1,6 @@
 import { clamp } from "../geometry/math.js";
-import { flattenPolygon, getClosestPointOnQuadratic } from "../geometry/polygon.js";
+import { getClosestPointOnQuadratic } from "../geometry/polygon.js";
+import { POLYGON_FILL_RULE, sampledPolygonOutline, tracePolygonOutline } from "../geometry/polygon-outline.js";
 import {
   getAnnotationAtTypeIndex,
   getAnnotationById,
@@ -14,12 +15,14 @@ export function createAnnotationSelection({
   interactionState,
   coordinates,
   redraw,
+  documentRoot = globalThis.document,
   isAnnotationVisible = annotation => !annotation.editor?.hidden,
   isAnnotationEditable = annotation => !annotation.editor?.hidden && !annotation.editor?.locked,
   matchesSelectionFilter = () => true,
 }) {
   const interactionReset = createInteractionReset(interactionState);
   const { scaleEllipse, scalePoint, unscalePoint } = coordinates;
+  let hitContext;
   const polygons = () => getAnnotationsByType(annotationState.annotations, "polygon");
   const ellipses = () => getAnnotationsByType(annotationState.annotations, "ellipse");
   const selected = () =>
@@ -137,32 +140,18 @@ export function createAnnotationSelection({
     return true;
   }
 
-  function isPointInPolygon(point, polygon) {
-    let inside = false;
-    for (
-      let index = 0, previous = polygon.length - 1;
-      index < polygon.length;
-      previous = index++
-    ) {
-      const currentPoint = polygon[index];
-      const previousPoint = polygon[previous];
-      const intersects =
-        currentPoint.y > point.y !== previousPoint.y > point.y &&
-        point.x <
-          ((previousPoint.x - currentPoint.x) * (point.y - currentPoint.y)) /
-            (previousPoint.y - currentPoint.y || 1e-8) +
-            currentPoint.x;
-      if (intersects) inside = !inside;
-    }
-    return inside;
-  }
-
   function findAnnotationAtPoint(canvasPoint) {
     const hits = [];
+    const imagePoint = unscalePoint(canvasPoint);
     polygons().forEach((annotation, index) => {
       if (!isAnnotationVisible(annotation)) return;
-      const polygon = flattenPolygon(annotation.geometry.points).map(scalePoint);
-      if (polygon.length >= 3 && isPointInPolygon(canvasPoint, polygon)) {
+      const outline = sampledPolygonOutline(annotation.geometry);
+      if (outline.length < 3) return;
+      // A separate identity-transform context keeps hit testing in original-image pixels.
+      hitContext ??= documentRoot.createElement("canvas").getContext("2d");
+      if (!hitContext) return;
+      tracePolygonOutline(hitContext, outline);
+      if (hitContext.isPointInPath(imagePoint.x, imagePoint.y, POLYGON_FILL_RULE)) {
         hits.push({ id: annotation.id, type: "polygon", index });
       }
     });

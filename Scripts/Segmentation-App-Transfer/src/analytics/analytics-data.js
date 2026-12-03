@@ -42,20 +42,30 @@ export function scaleWidth(value, calibration) {
   return Number.isFinite(value) ? value * measurementUnits(calibration).scale : null;
 }
 
-export function resultColumns(calibration) {
+/** Column order and unrounded values are part of the saved version-1 CSV format. */
+export function measurementColumns(calibration) {
   const { suffix } = measurementUnits(calibration);
-  return ["image_id", "strand_id", "n_measurements", "low_transect_count",
-    ...WIDTH_FIELDS.map((name) => `${name}_${suffix}`),
-    "centroid_y_px", "centroid_x_px", "strand_area_px"];
+  const formatMeasurement = value => displayNumber(value, 8);
+  return [
+    { name: "image_id", read: (strand, imageId) => imageId },
+    { name: "strand_id", read: strand => strand.strand_id },
+    { name: "n_measurements", read: strand => strand.n_measurements },
+    { name: "low_transect_count", read: strand => strand.low_transect_count ? "TRUE" : "FALSE" },
+    ...WIDTH_FIELDS.map(field => ({ name: `${field}_${suffix}`,
+      read: strand => scaleWidth(strand[`${field}_px`], calibration), format: formatMeasurement })),
+    ...["centroid_y_px", "centroid_x_px", "strand_area_px"].map(field => ({
+      name: field, read: strand => strand[field], format: formatMeasurement,
+    })),
+  ];
+}
+
+export function resultColumns(calibration) {
+  return measurementColumns(calibration).map(column => column.name);
 }
 
 export function resultRows(result, calibration) {
-  return (result?.per_strand || []).map((strand) => [
-    result.image_id, strand.strand_id, strand.n_measurements,
-    strand.low_transect_count ? "TRUE" : "FALSE",
-    ...WIDTH_FIELDS.map((name) => scaleWidth(strand[`${name}_px`], calibration)),
-    strand.centroid_y_px, strand.centroid_x_px, strand.strand_area_px,
-  ]);
+  const columns = measurementColumns(calibration);
+  return (result?.per_strand || []).map(strand => columns.map(column => column.read(strand, result.image_id)));
 }
 
 export function csvCell(value) {

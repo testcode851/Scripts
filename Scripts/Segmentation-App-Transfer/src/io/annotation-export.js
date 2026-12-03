@@ -1,35 +1,19 @@
-import { clamp, round } from "../geometry/math.js";
-import { fitEllipseInsideBounds } from "../geometry/shape-transform.js";
+import { round } from "../geometry/math.js";
+import { fitEllipseInsideBounds, validEllipseGeometry } from "../geometry/shape-transform.js";
 import { normalizeCalibration } from "../analytics/analytics-data.js";
-import { cloneCurveSampling, getSamplingPoints, getValidCurveSampling } from "../geometry/curve-sampling.js";
+import { cloneCurveSampling, getValidCurveSampling } from "../geometry/curve-sampling.js";
+import { fitPolygonForExport, sampledPolygonOutline, measurePolygonOutline } from "../geometry/polygon-outline.js";
 import { polygonUnionArea } from "../geometry/polygon-union-area.js";
 import { validateCocoIdentityCollection } from "../model/coco-identity.js";
 import { normalizeClassCatalog, validateCatalogAnnotations } from "../model/class-catalog.js";
 import {
-  clonePolygonPoint,
-  flattenPolygon,
   getPolygonCurveMetadata,
-  polygonArea,
   polygonBoundingBox,
 } from "../geometry/polygon.js";
 
-function fitPolygonForExport(points, imageSize) {
-  const maxX = Math.max(0, imageSize.width - 1);
-  const maxY = Math.max(0, imageSize.height - 1);
-  return points.map((point) => {
-    const clone = clonePolygonPoint(point);
-    clone.x = clamp(clone.x, 0, maxX);
-    clone.y = clamp(clone.y, 0, maxY);
-    if (clone.curveFrom) {
-      clone.curveFrom.x = clamp(clone.curveFrom.x, 0, maxX);
-      clone.curveFrom.y = clamp(clone.curveFrom.y, 0, maxY);
-    }
-    return clone;
-  });
-}
-
-function fitEllipseForExport({ cx, cy, rx, ry, rotation }, imageSize) {
+function fitEllipseForExport({ cx, cy, rx, ry, rotation = 0 }, imageSize) {
   const ellipse = { cx, cy, rx, ry, rotation };
+  if (!validEllipseGeometry(ellipse)) throw new TypeError("Ellipse coordinates must be finite and radii nonnegative.");
   const bounds = {
     minX: 0,
     minY: 0,
@@ -78,11 +62,11 @@ export function exportLlnlDocument({
     shapes: orderedAnnotations.map((annotation) => {
       if (annotation.type === "polygon") {
         const points = fitPolygonForExport(annotation.geometry.points, imageSize);
-        const sampledPoints = fitPolygonForExport(getSamplingPoints(annotation.geometry), imageSize);
+        const outline = sampledPolygonOutline(annotation.geometry, imageSize);
         const curveSampling = cloneCurveSampling(getValidCurveSampling({ ...annotation.geometry, points }));
         return {
           label: annotation.label,
-          points: flattenPolygon(sampledPoints).map((point) => [round(point.x), round(point.y)]),
+          points: outline.map((point) => [round(point.x), round(point.y)]),
           path_points: points.map((point) => [round(point.x), round(point.y)]),
           group_id: null,
           shape_type: "polygon",
@@ -185,16 +169,14 @@ export function exportCocoDocument({ annotations, imageName, imageBase64 = null,
     owner.id = first.source.annotationId;
   }
   const cocoAnnotations = groups.map(group => {
-    const parts = group.parts.map(annotation => flattenPolygon(
-      fitPolygonForExport(getSamplingPoints(annotation.geometry), imageSize)
-    ));
+    const parts = group.parts.map(annotation => sampledPolygonOutline(annotation.geometry, imageSize));
     const bounds = polygonBoundingBox(parts.flat());
     return {
       id: group.id ?? nextId(usedInstanceIds),
       image_id: 1,
       category_id: group.categoryId,
       segmentation: parts.map(points => points.map(point => [round(point.x), round(point.y)]).flat()),
-      area: round(parts.length === 1 ? polygonArea(parts[0])
+      area: round(parts.length === 1 ? measurePolygonOutline(parts[0]).area
         : polygonUnionArea(parts.map(points => points.flatMap(point => [point.x, point.y])))),
       bbox: [round(bounds.x), round(bounds.y), round(bounds.width), round(bounds.height)],
       iscrowd: 0,

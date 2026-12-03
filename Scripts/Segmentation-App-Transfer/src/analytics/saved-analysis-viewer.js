@@ -1,5 +1,7 @@
+import { createListenerLifecycle } from "../utils/listener-lifecycle.js";
 import { readAnalysisBundle } from "./analysis-bundle-reader.js";
-import { displayNumber, measurementUnits, resultColumns, resultRows, scaleWidth } from "./analytics-data.js";
+import { displayNumber, measurementUnits, scaleWidth } from "./analytics-data.js";
+import { renderMeasurementTable } from "./measurement-table.js";
 
 const PAGE_SIZE = 100;
 const TEMPLATE = `
@@ -120,7 +122,7 @@ export function createSavedAnalysisViewer({ root }) {
   const closeButton = find("SavedClose");
   const content = find("SavedContent");
   const status = find("SavedStatus");
-  const listeners = [];
+  const { listen, clear: clearListeners } = createListenerLifecycle();
   let generation = 0;
   let pending = null;
   let destroyed = false;
@@ -128,10 +130,6 @@ export function createSavedAnalysisViewer({ root }) {
   let currentUrls = [];
   let page = 0;
 
-  function listen(target, type, handler) {
-    target.addEventListener(type, handler);
-    listeners.push(() => target.removeEventListener(type, handler));
-  }
   function setStatus(message, kind) {
     status.textContent = message;
     status.dataset.kind = kind;
@@ -163,33 +161,9 @@ export function createSavedAnalysisViewer({ root }) {
   }
   function renderTable() {
     const { measurements, calibration } = current;
-    const table = find("SavedTable");
-    const heading = documentRoot.createElement("tr");
-    for (const name of resultColumns(calibration)) {
-      const cell = documentRoot.createElement("th");
-      cell.scope = "col";
-      cell.textContent = name;
-      heading.append(cell);
-    }
-    table.querySelector("thead").replaceChildren(heading);
-    const body = documentRoot.createDocumentFragment();
     const start = page * PAGE_SIZE;
     const strands = measurements.per_strand.slice(start, start + PAGE_SIZE);
-    const rows = resultRows({ ...measurements, per_strand: strands }, calibration);
-    rows.forEach((values, index) => {
-      const row = documentRoot.createElement("tr");
-      row.dataset.strandId = String(strands[index].strand_id);
-      if (strands[index].low_transect_count) row.className = "analytics-low-count";
-      values.forEach((value, column) => {
-        const cell = documentRoot.createElement("td");
-        cell.textContent = typeof value === "number" && column >= 4
-          ? displayNumber(value, 8) : value == null ? "—" : String(value);
-        cell.title = value == null ? "No value" : String(value);
-        row.append(cell);
-      });
-      body.append(row);
-    });
-    table.querySelector("tbody").replaceChildren(body);
+    renderMeasurementTable(find("SavedTable"), measurements.image_id, strands, calibration);
     const count = measurements.per_strand.length;
     find("SavedEmpty").hidden = count !== 0;
     find("SavedPagination").hidden = count <= PAGE_SIZE;
@@ -323,7 +297,7 @@ export function createSavedAnalysisViewer({ root }) {
       if (destroyed) return;
       destroyed = true;
       cancelPending();
-      listeners.forEach((remove) => remove());
+      clearListeners();
       if (dialog.open) dialog.close();
       revoke(currentUrls);
       currentUrls = [];

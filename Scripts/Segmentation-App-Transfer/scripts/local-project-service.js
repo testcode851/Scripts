@@ -4,30 +4,20 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rmdir, unlink 
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { pickProjectFolder } from "./project-folder-picker.js";
-import { readStoredClassCatalog } from "../src/model/class-catalog.js";
-import { validateSessionSnapshot } from "../src/session/session-snapshot.js";
+import { createProjectManifestRepository } from "./project-manifest-repository.js";
+import { checked, failure, invalid } from "./project-storage-errors.js";
+import {
+  isObject, isStorageId as validId, isPixelSize as validSize, isImageDigest as validDigest,
+  validateBatchMetadata, validateDocumentMetadata, validateSessionMetadata,
+} from "../src/session/project-schema.js";
 import { inspectSource } from "../src/image/source-format.js";
 
-const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value)
-  && !["__proto__", "constructor", "prototype"].includes(value);
 const validFolderName = value => typeof value === "string" && value.length > 0 && value.length <= 120
   && value === value.trim() && !/[<>:"/\\|?*\u0000-\u001f\u007f]/.test(value) && !/[. ]$/.test(value)
   && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(value)
   && ![".", "..", ".server-lock", "projects.json"].includes(value.toLowerCase());
-const validDigest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const own = (object, key) => Object.hasOwn(object, key) ? object[key] : undefined;
-const validSize = value => isObject(value) && Number.isSafeInteger(value.width) && value.width > 0
-  && Number.isSafeInteger(value.height) && value.height > 0;
 const inside = (root, target) => target === root || target.startsWith(root + path.sep);
-const failure = (status, name, message) => Object.assign(new Error(message), { status, name });
-const invalid = message => { throw failure(400, "ProjectStorageDataError", message); };
-const checked = (validate, ...values) => {
-  try { return validate(...values); } catch (error) { invalid(error.message); }
-};
-const requireRevision = value => {
-  if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(value + 1)) invalid("A valid expected revision is required.");
-};
 
 // Early version 1 projects stored every original as <id>.png and omitted the format.
 function storedFormat(record) {
@@ -36,58 +26,23 @@ function storedFormat(record) {
   invalid("The saved image format is invalid.");
 }
 
-// Keep legacy PNG paths. Namespace other formats so orphan cleanup can
-// distinguish this project's copies from originals placed in images/ by hand.
-function originalFilename(projectId, imageId, format) {
+const validStorageKey = value => typeof value === "string"
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
+
+// New originals live alongside their ownership receipt. Earlier manifests
+// point at files directly under images/, including PNGs with no format tag.
+function originalFilename(projectId, imageId, record) {
+  const format = storedFormat(record);
+  if (Object.hasOwn(record, "storageKey")) {
+    if (!validStorageKey(record.storageKey)) invalid("The image storage key is invalid.");
+    return path.join(`upload-${record.storageKey}`, `original.${format}`);
+  }
   return format === "png" ? `${imageId}.png` : `${projectId}.${imageId}.${format}`;
 }
 
-function managedImageId(filename, projectId) {
-  if (filename.endsWith(".png")) return filename.slice(0, -4);
-  const extension = path.extname(filename);
-  if (filename.startsWith(projectId + ".") && [".tiff", ".bmp"].includes(extension)) {
-    return filename.slice(projectId.length + 1, -extension.length);
-  }
-  return null;
-}
-
-function validateSession(value, { allowEmpty = true } = {}) {
-  if (!isObject(value) || value.schemaVersion !== 1 || !Number.isFinite(value.savedAt) || value.savedAt < 0) {
-    invalid("The saved session metadata is invalid.");
-  }
-  if (value.image === null && allowEmpty) {
-    checked(validateSessionSnapshot, value.snapshot);
-    return;
-  }
-  const image = value.image;
-  if (!validSize(image) || !validId(image.id) || typeof image.fileName !== "string" || !image.fileName.trim()
-    || typeof image.fileType !== "string" || !Number.isFinite(image.lastModified) || Object.hasOwn(image, "blob")) {
-    invalid("The saved image metadata is invalid.");
-  }
-  checked(validateSessionSnapshot, value.snapshot, image);
-}
-
-function validateBatch(value) {
-  const statuses = new Set(["not-started", "in-progress", "complete"]);
-  if (!isObject(value) || value.version !== 1 || !validId(value.id) || typeof value.name !== "string"
-    || !value.name.trim() || value.name.length > 160 || !Array.isArray(value.items)) invalid("The image batch is invalid.");
-  const ids = new Set();
-  for (const item of value.items) {
-    if (!isObject(item) || !validId(item.id) || ids.has(item.id) || typeof item.name !== "string" || !item.name.trim()
-      || !statuses.has(item.status) || !Number.isSafeInteger(item.annotationCount) || item.annotationCount < 0
-      || (Object.hasOwn(item, "thumbnailUrl") && (typeof item.thumbnailUrl !== "string" || item.thumbnailUrl.length > 100000
-        || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(item.thumbnailUrl)))) invalid("The image queue is invalid.");
-    ids.add(item.id);
-  }
-  if (value.activeId !== null && !ids.has(value.activeId)) invalid("The active image is missing from the queue.");
-}
-
-function validateDocument(document) {
-  if (!isObject(document) || !validId(document.id) || !validSize(document.displaySize) || !validDigest(document.imageDigest)) {
-    invalid("The saved image document is invalid.");
-  }
-  validateSession(document.session, { allowEmpty: false });
-}
+const validateSession = value => checked(validateSessionMetadata, value);
+const validateBatch = value => checked(validateBatchMetadata, value);
+const validateDocument = value => checked(validateDocumentMetadata, value);
 
 function initialManifest(id, name) {
   return { format: "segmentation-local-project", version: 1, id, name,
@@ -103,7 +58,7 @@ function validateCleanupManifest(manifest) {
     if (!record || !validId(image.id) || record.id !== image.id || !validDigest(digest)
       || record.digest !== digest || record.width !== image.width || record.height !== image.height
       || !Number.isSafeInteger(record.size) || record.size < 1) invalid("The project's image references are invalid.");
-    storedFormat(record);
+    originalFilename(manifest.id, image.id, record);
     references.add(image.id);
   };
   if (manifest.batch.value !== null) validateBatch(manifest.batch.value);
@@ -272,17 +227,39 @@ export function createLocalProjectService(options = {}) {
       try {
         validateCleanupManifest(manifest);
         const images = await plainPath(path.join(directory, "images"), true, directory);
+        const savedKeys = new Set(Object.values(manifest.images).map(record => record.storageKey));
         for (const entry of await readdir(images, { withFileTypes: true })) {
-          const imageId = managedImageId(entry.name, manifest.id);
-          if (entry.isFile() && validId(imageId) && !Object.hasOwn(manifest.images, imageId)) {
-            await unlink(path.join(images, entry.name));
+          const key = entry.name.slice("upload-".length);
+          if (entry.isDirectory() && entry.name.startsWith("upload-") && validStorageKey(key) && !savedKeys.has(key)) {
+            // An unreadable receipt does not prevent recovery of other uploads.
+            await discardOwnedUpload(images, key, manifest.id).catch(() => {});
           }
-          if (entry.isFile() && /^upload-[a-f0-9-]+\.tmp$/.test(entry.name)) await unlink(path.join(images, entry.name));
         }
       } catch { /* Cleanup is best effort. A failure here should still allow the project to open. */ }
       currentId = project.id;
       return publicEntry(project);
     } catch (error) { await releaseLock(directory); throw error; }
+  }
+
+  async function discardOwnedUpload(images, storageKey, projectId) {
+    const directory = await plainPath(path.join(images, `upload-${storageKey}`), true);
+    const entries = await readdir(directory, { withFileTypes: true });
+    if (!entries.every(entry => entry.isFile() && ["owner.json", "incoming.tmp", "original.png",
+      "original.tiff", "original.bmp"].includes(entry.name))) return;
+    if (!entries.some(entry => entry.name === "owner.json")) return;
+    const receipt = path.join(directory, "owner.json");
+    const owner = JSON.parse(await readFile(receipt, "utf8"));
+    if (owner?.projectId !== projectId || owner.storageKey !== storageKey || !validDigest(owner.digest)) return;
+    for (const entry of entries.filter(entry => entry.name.startsWith("original."))) {
+      const hash = createHash("sha256");
+      for await (const chunk of createReadStream(path.join(directory, entry.name))) hash.update(chunk);
+      if (hash.digest("hex") !== owner.digest) return;
+    }
+    for (const entry of entries) {
+      if (entry.name !== "owner.json") await unlink(path.join(directory, entry.name));
+    }
+    await unlink(receipt);
+    await rmdir(directory);
   }
 
   async function createProject(name, location) {
@@ -326,8 +303,10 @@ export function createLocalProjectService(options = {}) {
     const record = own(manifest.images, imageId) || staged.get(id)?.get(imageId);
     if (!record || record.id !== imageId || !validDigest(record.digest) || !validSize(record)
       || !Number.isSafeInteger(record.size) || record.size < 1) invalid("The saved image is missing or invalid.");
-    const filename = originalFilename(manifest.id, imageId, storedFormat(record));
-    const target = await plainPath(path.join(await plainPath(path.join(folder(id), "images"), true), filename));
+    const filename = originalFilename(manifest.id, imageId, record);
+    const images = await plainPath(path.join(folder(id), "images"), true);
+    if (record.storageKey) await plainPath(path.join(images, path.dirname(filename)), true);
+    const target = await plainPath(path.join(images, filename));
     if ((await lstat(target)).size !== record.size) invalid("The saved image size no longer matches its document.");
     return record;
   }
@@ -341,6 +320,10 @@ export function createLocalProjectService(options = {}) {
     return record;
   }
 
+  function writeManifest(id, manifest) {
+    return atomicJson(path.join(folder(id), "project.json"), manifest);
+  }
+
   async function publish(id, previous, next) {
     const references = new Map();
     for (const document of Object.values(next.documents)) references.set(document.session.image.id,
@@ -348,13 +331,20 @@ export function createLocalProjectService(options = {}) {
     if (next.session.value?.image) references.set(next.session.value.image.id,
       await checkImage(id, next.session.value.image, next.session.value.image.digest, previous));
     next.images = Object.fromEntries(references);
-    const removedFiles = Object.entries(previous.images)
+    const removed = Object.entries(previous.images)
       .filter(([imageId]) => validId(imageId) && !references.has(imageId))
-      .map(([imageId, record]) => originalFilename(previous.id, imageId, storedFormat(record)));
-    await atomicJson(path.join(folder(id), "project.json"), next);
+      .map(([imageId, record]) => ({
+        filename: originalFilename(previous.id, imageId, record), storageKey: record.storageKey,
+      }));
+    await writeManifest(id, next);
     for (const imageId of references.keys()) staged.get(id)?.delete(imageId);
-    for (const filename of removedFiles) {
-      await unlink(path.join(folder(id), "images", filename)).catch(() => {});
+    const images = path.join(folder(id), "images");
+    for (const { filename, storageKey } of removed) {
+      if (storageKey) {
+        await discardOwnedUpload(images, storageKey, previous.id).catch(() => {});
+      } else {
+        await unlink(path.join(images, filename)).catch(() => {});
+      }
     }
   }
 
@@ -367,11 +357,17 @@ export function createLocalProjectService(options = {}) {
     const length = Number(request.headers["content-length"] || 0);
     if (length > maxImageBytes) throw failure(413, "ProjectImageTooLargeError", "This image exceeds the local project upload limit.");
     const directory = await plainPath(path.join(folder(id), "images"), true);
-    const temporary = path.join(directory, `upload-${randomUUID()}.tmp`);
+    const projectId = projects.get(id).manifestId;
+    const storageKey = randomUUID();
+    const uploadFolder = path.join(directory, `upload-${storageKey}`);
+    await mkdir(uploadFolder);
+    const temporary = path.join(uploadFolder, "incoming.tmp");
+    let retainUpload = false;
     let handle;
     let size = 0;
     const hash = createHash("sha256");
     try {
+      await atomicJson(path.join(uploadFolder, "owner.json"), { projectId, storageKey, digest: expected });
       handle = await open(temporary, "wx");
       for await (const chunk of request) {
         size += chunk.length;
@@ -395,24 +391,20 @@ export function createLocalProjectService(options = {}) {
         }
         await imageRecord(id, imageId, manifest);
       } else {
-        const target = path.join(directory, originalFilename(manifest.id, imageId, source.format));
-        // An orphan from an interrupted upload may exist; only identical bytes may reuse it.
-        try {
-          await plainPath(target);
-          if (createHash("sha256").update(await readFile(target)).digest("hex") !== digest) {
-            throw failure(409, "ProjectImageIdentityError", "An image identity cannot be reused for different image bytes.");
-          }
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-          await rename(temporary, target);
-        }
+        const record = { id: imageId, storageKey, digest, size, width, height, format: source.format };
+        await rename(temporary, path.join(directory, originalFilename(manifest.id, imageId, record)));
         if (!staged.has(id)) staged.set(id, new Map());
-        staged.get(id).set(imageId, { id: imageId, digest, size, width, height, format: source.format });
+        staged.get(id).set(imageId, record);
+        retainUpload = true;
       }
       return { digest, size };
     } finally {
       await handle?.close().catch(() => {});
-      await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
+      if (!retainUpload) {
+        await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
+        await unlink(path.join(uploadFolder, "owner.json")).catch(error => { if (error.code !== "ENOENT") throw error; });
+        await rmdir(uploadFolder);
+      }
     }
   }
 
@@ -454,6 +446,8 @@ export function createLocalProjectService(options = {}) {
     response.writeHead(status, { "Content-Type": "application/json; charset=utf-8", "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" });
     response.end(JSON.stringify(value));
   }
+
+  const manifests = createProjectManifestRepository({ serial, readManifest, writeManifest, publish });
 
   async function handle(request, response) {
     try {
@@ -513,7 +507,7 @@ export function createLocalProjectService(options = {}) {
             response.writeHead(200, { "Content-Type": `image/${format}`, "Content-Length": image.size,
               "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Image-Digest": image.digest });
             if (request.method === "HEAD") response.end();
-            else await pipeline(createReadStream(path.join(folder(id), "images", originalFilename(manifest.id, imageId, format))), response);
+            else await pipeline(createReadStream(path.join(folder(id), "images", originalFilename(manifest.id, imageId, image))), response);
           });
         } else throw failure(405, "ProjectRequestError", "Unsupported image operation.");
         return;
@@ -543,54 +537,8 @@ export function createLocalProjectService(options = {}) {
         throw failure(405, "ProjectRequestError", "Unsupported project operation.");
       }
       const body = await jsonBody(request);
-      const result = await serial(id, async () => {
-        const manifest = await readManifest(id);
-        if (section === "preferences") {
-          const value = body.value;
-          if (!isObject(value) || Object.keys(value).some(key => key !== "activeClass")
-            || (value.activeClass !== null && (typeof value.activeClass !== "string" || value.activeClass.length > 1024))) invalid("Invalid active class preference.");
-          if (value.activeClass !== null) {
-            let choice;
-            try { choice = JSON.parse(value.activeClass); } catch { invalid("Invalid active class preference."); }
-            if (!isObject(choice) || choice.version !== 1 || !Number.isSafeInteger(choice.id) || choice.id < 0
-              || typeof choice.name !== "string" || !choice.name.trim()) invalid("Invalid active class preference.");
-          }
-          await atomicJson(path.join(folder(id), "project.json"), { ...manifest, preferences: value });
-          return { value };
-        }
-        requireRevision(body.expectedRevision);
-        if (manifest[section].revision !== body.expectedRevision) {
-          if (section === "catalog") throw failure(409, "ClassCatalogConflictError", "Another tab changed the class catalog. Reload it before saving.");
-          throw failure(409, section === "batch" ? "ProjectConflictError" : "SessionConflictError", "Another tab changed the saved project. Reload before saving over it.");
-        }
-        let value = request.method === "DELETE" ? null : body.value;
-        const next = structuredClone(manifest);
-        if (section === "batch") {
-          validateBatch(value);
-          if (!Array.isArray(body.documents || [])) invalid("Project documents must be an array.");
-          const supplied = new Map();
-          const items = new Map(value.items.map(item => [item.id, item]));
-          for (const document of body.documents || []) {
-            validateDocument(document);
-            if (!items.has(document.id) || supplied.has(document.id)) invalid("Saved documents must appear exactly once in the image list.");
-            supplied.set(document.id, document);
-          }
-          const documents = {};
-          for (const item of value.items) {
-            const document = supplied.get(item.id) || own(manifest.documents, item.id);
-            if (!document) invalid("A document is missing from the image batch.");
-            validateDocument(document);
-            if (document.session.snapshot.annotations.length !== item.annotationCount) invalid("The image queue's annotation count does not match the document.");
-            documents[item.id] = document;
-          }
-          next.documents = documents;
-        } else if (section === "session" && value !== null) validateSession(value);
-        else if (section === "catalog") value = checked(readStoredClassCatalog, value);
-        const revision = body.expectedRevision + 1;
-        next[section] = { revision, value };
-        await publish(id, manifest, next);
-        return { revision };
-      });
+      const change = request.method === "DELETE" ? { ...body, value: null } : body;
+      const result = await manifests.write(id, section, change);
       send(response, 200, result);
     } catch (error) {
       if (response.headersSent) { response.destroy(error); return; }

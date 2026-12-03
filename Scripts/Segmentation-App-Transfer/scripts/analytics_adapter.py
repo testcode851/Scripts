@@ -29,10 +29,37 @@ class RequestError(ValueError):
     """An invalid analysis request."""
 
 
+def decode_png_input(payload, field, label, max_bytes, *, single_frame=False):
+    """Return the decoded RGBA image and the exact input bytes for this request."""
+    from PIL import Image, UnidentifiedImageError
+
+    encoded = payload.get(field)
+    prefix = "data:image/png;base64,"
+    if not isinstance(encoded, str) or not encoded.startswith(prefix):
+        raise RequestError(f"{field} must be a base64 PNG data URL.")
+    try:
+        raw = base64.b64decode(encoded[len(prefix):], validate=True)
+    except (ValueError, binascii.Error) as exc:
+        raise RequestError(f"{label} contains invalid base64 data.") from exc
+    if len(raw) > max_bytes:
+        raise RequestError(f"{label} must be at most {max_bytes // (1024 * 1024)} MiB.")
+    try:
+        with warnings.catch_warnings():
+            warnings.simplefilter("error", Image.DecompressionBombWarning)
+            with Image.open(io.BytesIO(raw)) as image:
+                if image.format != "PNG" or image.size != (payload["width"], payload["height"]):
+                    raise RequestError(f"{label} dimensions must match the analysis request.")
+                if single_frame and getattr(image, "n_frames", 1) != 1:
+                    raise RequestError(f"{label} must be a single-frame PNG.")
+                return image.convert("RGBA"), raw
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
+            Image.DecompressionBombWarning) as exc:
+        raise RequestError(f"{label} could not be decoded as a PNG.") from exc
+
+
 def read_mask(payload):
     """Decode an opaque binary PNG at its original dimensions."""
     import numpy as np
-    from PIL import Image, UnidentifiedImageError
 
     if not isinstance(payload, dict):
         raise RequestError("The analysis request must be a JSON object.")
@@ -46,26 +73,8 @@ def read_mask(payload):
     image_id = payload.get("image_id")
     if not isinstance(image_id, str) or not image_id or len(image_id) > 1024:
         raise RequestError("An image_id of 1-1024 characters is required.")
-    encoded = payload.get("mask_png")
-    prefix = "data:image/png;base64,"
-    if not isinstance(encoded, str) or not encoded.startswith(prefix):
-        raise RequestError("mask_png must be a base64 PNG data URL.")
-    try:
-        raw = base64.b64decode(encoded[len(prefix):], validate=True)
-    except (ValueError, binascii.Error) as exc:
-        raise RequestError("The mask contains invalid base64 data.") from exc
-    if len(raw) > MAX_PNG_BYTES:
-        raise RequestError("The PNG mask must be at most 12 MiB.")
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(raw)) as image:
-                if image.format != "PNG" or image.size != (width, height):
-                    raise RequestError("PNG dimensions must match the analysis request.")
-                rgba = np.asarray(image.convert("RGBA"))
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
-            Image.DecompressionBombWarning) as exc:
-        raise RequestError("The mask could not be decoded as a PNG.") from exc
+    image, _ = decode_png_input(payload, "mask_png", "The PNG mask", MAX_PNG_BYTES)
+    rgba = np.asarray(image)
     gray = rgba[:, :, 0]
     if (
         not np.all(rgba[:, :, 3] == 255)
@@ -91,33 +100,12 @@ def finite_json(value):
 def read_raw_image(payload):
     """Decode the original raster for the benchmark renderer's grayscale input."""
     import numpy as np
-    from PIL import Image, UnidentifiedImageError
+    from PIL import Image
 
-    encoded = payload.get("raw_png")
-    prefix = "data:image/png;base64,"
-    if not isinstance(encoded, str) or not encoded.startswith(prefix):
-        raise RequestError("raw_png must be a base64 PNG data URL.")
-    try:
-        raw = base64.b64decode(encoded[len(prefix):], validate=True)
-    except (ValueError, binascii.Error) as exc:
-        raise RequestError("The original image contains invalid base64 data.") from exc
-    if len(raw) > MAX_RAW_PNG_BYTES:
-        raise RequestError("The original image PNG must be at most 100 MiB.")
-    try:
-        with warnings.catch_warnings():
-            warnings.simplefilter("error", Image.DecompressionBombWarning)
-            with Image.open(io.BytesIO(raw)) as image:
-                if image.format != "PNG" or image.size != (payload["width"], payload["height"]):
-                    raise RequestError("Original image dimensions must match the analysis request.")
-                if getattr(image, "n_frames", 1) != 1:
-                    raise RequestError("The original image must be a single-frame PNG.")
-                rgba = image.convert("RGBA")
-                opaque = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
-                opaque.alpha_composite(rgba)
-                gray = np.asarray(opaque.convert("L"), dtype=np.float64) / 255.0
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError,
-            Image.DecompressionBombWarning) as exc:
-        raise RequestError("The original image could not be decoded as a PNG.") from exc
+    rgba, raw = decode_png_input(payload, "raw_png", "The original image", MAX_RAW_PNG_BYTES, single_frame=True)
+    opaque = Image.new("RGBA", rgba.size, (0, 0, 0, 255))
+    opaque.alpha_composite(rgba)
+    gray = np.asarray(opaque.convert("L"), dtype=np.float64) / 255.0
     return gray, hashlib.sha256(raw).hexdigest()
 
 

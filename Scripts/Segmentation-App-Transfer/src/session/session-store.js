@@ -1,7 +1,8 @@
 import { localProjectClient } from "./local-project-client.js";
+import { isImageDigest, validateSavedRevision, validateSessionMetadata } from "./project-schema.js";
 
-function storageError(name, message) {
-  const error = new Error(message);
+function storageError(name, message, options) {
+  const error = new Error(message, options);
   error.name = name;
   return error;
 }
@@ -15,12 +16,17 @@ export function createSessionStore({ client = localProjectClient } = {}) {
   async function read() {
     checkOpen();
     const head = await client.json("session");
-    if (!head || !Number.isSafeInteger(head.revision) || head.revision < 0
-      || (head.value !== null && head.revision < 1)) {
-      throw storageError("SessionStorageDataError", "The saved project record is invalid.");
+    try {
+      validateSavedRevision(head);
+      if (head.value !== null) {
+        validateSessionMetadata(head.value);
+        if (head.value.image && !isImageDigest(head.value.image.digest)) throw new TypeError("Invalid original-image fingerprint.");
+      }
+    } catch (cause) {
+      throw storageError("SessionStorageDataError", `The saved project record is invalid: ${cause.message}`, { cause });
     }
-    if (!head.value || head.value.image === null) return head;
-    const { digest, ...image } = head.value.image || {};
+    if (head.value === null || head.value.image === null) return head;
+    const { digest, ...image } = head.value.image;
     const blob = await client.readImage(image, digest);
     return { revision: head.revision, value: { ...head.value, image: { ...image, blob } } };
   }
@@ -30,12 +36,14 @@ export function createSessionStore({ client = localProjectClient } = {}) {
     if (!Number.isSafeInteger(expectedRevision + 1)) throw new RangeError("The session revision is too large.");
     let metadata = value;
     if (value !== null) {
-      if (value?.image !== null) {
-        if (!value?.image?.id || !(value.image.blob instanceof Blob)) throw new TypeError("A session image identity and Blob are required.");
-        const { blob, ...image } = value.image;
-        metadata = structuredClone({ ...value, image });
-        metadata.image.digest = await client.uploadImage({ ...image, blob });
-      } else metadata = structuredClone(value);
+      const { blob, ...image } = value?.image || {};
+      metadata = structuredClone({ ...value, image: value?.image === null ? null : image });
+      validateSessionMetadata(metadata);
+      if (metadata.image !== null) {
+        if (!(blob instanceof Blob) || !blob.size) throw new TypeError("A session image needs a nonempty original file.");
+        metadata.image.digest = await client.uploadImage({ ...metadata.image, blob });
+        if (!isImageDigest(metadata.image.digest)) throw new TypeError("Invalid original-image fingerprint.");
+      }
     }
     checkOpen();
     const saved = await client.json("session", { method: value === null ? "DELETE" : "PUT", value: {

@@ -3,12 +3,11 @@ import { createInteractionReset } from "../state/interaction-reset.js";
 
 export function createImageLoader({
   elements,
-  imageState,
   annotationState,
   interactionState,
   labelColorAssignments,
   imageProcessing,
-  imageCache,
+  installImage,
   commandRegistry,
   replaceCommand,
   modal,
@@ -21,7 +20,7 @@ export function createImageLoader({
   nextFrame = () =>
     new Promise((resolve) => globalThis.requestAnimationFrame(resolve)),
 }) {
-  const { imageInput, emptyState } = elements;
+  const { imageInput } = elements;
   const interactionReset = createInteractionReset(interactionState);
   let activeRequestId = 0;
 
@@ -77,30 +76,17 @@ export function createImageLoader({
     async function prepareAndInstall() {
       const source = await readSource(file);
       if (!isCurrent()) return;
-      render.setLoadState("loading", 65, "Decoding and analyzing image...", { autoHideSuccess: false });
+      render.setLoadState("loading", 65, "Decoding image...", { autoHideSuccess: false });
       await nextFrame();
       if (!isCurrent()) return;
       const prepared = await prepareSource(source, imageProcessing, { ImageType });
       if (!isCurrent()) return;
       render.resetTimer();
       clearAnnotations();
-      imageCache.install(prepared);
-      const original = prepared.originalFile;
-      Object.assign(imageState, {
-        calibration: null,
-        revision: (imageState.revision || 0) + 1,
-        imageName: original.name,
-        imageSize: { width: prepared.image.width, height: prepared.image.height },
-        imageFileSizeBytes: original.size,
-        imageFileType: original.type,
-        imageLastModified: original.lastModified,
-      });
+      installImage(prepared);
       view.resizeCanvasToImage();
       view.resetViewTransform();
-      if (emptyState) emptyState.style.display = "none";
-      render.metadata();
-      render.setLoadState("success", 100, "Image ready.");
-      render.onImageReady?.(original);
+      render.onImageReady?.();
       render.redraw();
       render.timer();
     }

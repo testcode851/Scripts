@@ -2,6 +2,29 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { fitEllipseInsideBounds, resizeEllipseRadius } from "../src/geometry/shape-transform.js";
 import { exportLlnlDocument } from "../src/io/annotation-export.js";
+import { parseAnnotationDocument } from "../src/io/annotation-document.js";
+import { inspectAnnotationQuality } from "../src/quality/annotation-quality.js";
+
+test("a collapsed ellipse and its neighboring polygon survive an LLNL JSON round trip", () => {
+  const points = [{ x: 1, y: 1 }, { x: 5, y: 1 }, { x: 1, y: 5 }];
+  const geometry = { cx: 8, cy: 8, rx: 0, ry: 3, rotation: 0 };
+  const doc = exportLlnlDocument({
+    imageName: "strands.tif", imageSize: { width: 20, height: 20 },
+    annotations: [
+      { type: "ellipse", label: "collapsed", geometry },
+      { type: "polygon", label: "strand", geometry: { points } },
+    ],
+  });
+  const imported = parseAnnotationDocument(JSON.parse(JSON.stringify(doc)));
+  assert.equal(imported.annotations.length, 2);
+  const ellipse = imported.annotations.find(shape => shape.type === "ellipse");
+  assert.deepEqual(ellipse.geometry, geometry);
+  const polygon = imported.annotations.find(shape => shape.type === "polygon");
+  assert.deepEqual(polygon.geometry.points.map(({ x, y }) => ({ x, y })), points);
+  assert.deepEqual(inspectAnnotationQuality(imported.annotations).issues[0].codes, ["zero-area"]);
+  doc.shapes.find(shape => shape.shape_type === "ellipse").ellipse.rx = -1;
+  assert.throws(() => parseAnnotationDocument(doc), /radii/);
+});
 
 test("a quarter-turned ellipse clears the top edge without shrinking", () => {
   const ellipse = { cx: 50, cy: 10, rx: 30, ry: 5, rotation: Math.PI / 2 };

@@ -19,10 +19,17 @@ export function bindFeatureFileEvents({
   listen(elements.jsonInput, "change", (event) => {
     const [file] = event.target.files;
     if (!file) return;
+    event.target.value = "";
     const request = ++fileRequest;
     const importGeneration = actions.getImportGeneration?.();
     const isCurrent = () => request === fileRequest && importGeneration === actions.getImportGeneration?.();
     actions.cancelAnnotationImport?.();
+    const problem = actions.getAnnotationImportProblem?.();
+    if (problem) {
+      alertFn(problem);
+      return;
+    }
+    const targetImage = actions.getAnnotationImportTarget?.();
     const reader = new FileReaderType();
     reader.onload = async () => {
       if (!isCurrent()) return;
@@ -36,6 +43,10 @@ export function bindFeatureFileEvents({
       }
 
       try {
+        if (data?.image_base64 == null) {
+          const targetProblem = actions.getAnnotationImportProblem?.(targetImage);
+          if (targetProblem) throw new Error(targetProblem);
+        }
         await actions.loadAnnotationData(data);
       } catch (error) {
         if (!isCurrent()) return;

@@ -1,5 +1,12 @@
 import { clamp } from "./math.js";
 
+/** Dragging a radius handle to the center produces a valid, zero-area ellipse. */
+export function validEllipseGeometry(geometry) {
+  if (!geometry) return false;
+  const { cx, cy, rx, ry, rotation = 0 } = geometry;
+  return [cx, cy, rx, ry, rotation].every(Number.isFinite) && rx >= 0 && ry >= 0;
+}
+
 function forEachPolygonNode(points, callback) {
   points.forEach((point) => {
     callback(point);

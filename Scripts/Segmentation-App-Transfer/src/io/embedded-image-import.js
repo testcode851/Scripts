@@ -1,6 +1,8 @@
 import { parseAnnotationDocument } from "./annotation-document.js";
+import { annotationImportProblem } from "./annotation-import-target.js";
 import { validateCatalogAnnotations } from "../model/class-catalog.js";
 import { inspectSource } from "../image/source-format.js";
+import { base64ByteLength } from "./image-base64.js";
 import { prepareSource, sourceFromBytes } from "../image/prepare-source.js";
 
 function validateCatalog(imported, getClassCatalog) {
@@ -11,8 +13,7 @@ function validateCatalog(imported, getClassCatalog) {
 
 export function readEmbeddedDocument(data, getClassCatalog = () => null) {
   const value = data.image_base64;
-  if (typeof value !== "string" || !value.length || value.length % 4 !== 0
-    || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {
+  if (base64ByteLength(value) < 0) {
     throw new Error("image_base64 must contain raw Base64 image bytes without a data URL prefix.");
   }
   const binary = atob(value);
@@ -45,6 +46,7 @@ export function createEmbeddedImageImporter({
   getClassCatalog = () => null, loadAnnotationData, commitEmbeddedImage,
 }) {
   let activeRequest = 0;
+  const getImportProblem = targetImage => annotationImportProblem(imageState, null, targetImage);
 
   function documentFingerprint() {
     return JSON.stringify({
@@ -63,10 +65,9 @@ export function createEmbeddedImageImporter({
 
   async function load(data, { addNewImage } = {}) {
     const request = ++activeRequest;
+    const problem = getImportProblem();
+    if (problem) throw new Error(problem);
     if (data?.image_base64 == null) return loadAnnotationData(data);
-    if (imageState.imageLoadStatus === "loading") {
-      throw new Error("Wait for the image to finish loading before importing an embedded image.");
-    }
     const { source, imported } = readEmbeddedDocument(data, getClassCatalog);
     const original = { image: imageState.image, revision: imageState.revision, fingerprint: documentFingerprint() };
     function unchanged() {
@@ -86,12 +87,12 @@ export function createEmbeddedImageImporter({
       const prepared = await prepareSource(source, imageProcessing);
       if (!unchanged()) return false;
       validateCatalog(imported, getClassCatalog);
-      return commitEmbeddedImage({ imported, file: prepared.originalFile, ...prepared }) !== false;
+      return commitEmbeddedImage({ imported, ...prepared }) !== false;
     } catch (error) {
       if (request !== activeRequest) return false;
       throw error;
     }
   }
 
-  return Object.freeze({ load, cancelPending: () => { activeRequest += 1; } });
+  return Object.freeze({ load, getImportProblem, cancelPending: () => { activeRequest += 1; } });
 }

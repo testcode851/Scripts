@@ -95,7 +95,11 @@ export function createLocalProjectClient({
   async function readImage(image, expectedDigest) {
     const blob = await (await request(`images/${idPath(image.id)}`)).blob();
     const hash = await digest(blob);
-    if (hash !== expectedDigest) throw new Error("The saved image bytes do not match the project document.");
+    if (hash !== expectedDigest) {
+      throw Object.assign(new Error("The saved image bytes do not match the project document."), {
+        name: "ProjectImageIntegrityError",
+      });
+    }
     uploaded.set(image.id, `${hash}:${image.width}:${image.height}:${blob.size}`);
     return blob;
   }

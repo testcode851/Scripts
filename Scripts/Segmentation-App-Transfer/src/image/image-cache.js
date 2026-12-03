@@ -6,6 +6,8 @@ export function createImageCache({
   imageProcessing,
 }) {
   const previews = new WeakMap();
+  // Keep only original luminance after equalization, not another RGBA copy of a large raster.
+  const originalGray = new WeakMap();
 
   function getActiveImageSource() {
     const native = imageState.native;
@@ -26,43 +28,32 @@ export function createImageCache({
       }
       return preview.canvas;
     }
-    return settingsState.sourceEnhancement === "hist-eq" &&
-      imageState.equalizedImage
-      ? imageState.equalizedImage
-      : imageState.image;
+    const image = imageState.image;
+    if (!image || settingsState.sourceEnhancement !== "hist-eq") return image;
+    if (!imageState.equalizedImage) {
+      const raster = imageProcessing.readByteRaster(image, imageState.imageAnalysisOriginal?.gray ?? originalGray.get(image));
+      if (raster) {
+        imageState.equalizedImage = imageProcessing.buildHistogramEqualizedCanvas(image, raster);
+        originalGray.set(image, raster.gray);
+      }
+    }
+    return imageState.equalizedImage || image;
   }
 
   function getActiveAnalysis() {
+    const image = imageState.image;
+    if (!image || image.width < 3 || image.height < 3) return null;
     if (imageState.native) {
       imageState.imageAnalysisOriginal ??= imageProcessing.buildNativeAnalysis(imageState.native);
       return imageState.imageAnalysisOriginal;
     }
-    return settingsState.sourceEnhancement === "hist-eq" &&
-      imageState.imageAnalysisEqualized
-      ? imageState.imageAnalysisEqualized
-      : imageState.imageAnalysisOriginal;
-  }
-
-  function ensure() {
-    if (!imageState.image || imageState.native) return;
-    if (!imageState.imageAnalysisOriginal) {
-      imageState.imageAnalysisOriginal =
-        imageProcessing.buildImageAnalysisData(imageState.image);
+    const display = getActiveImageSource();
+    if (display !== image) {
+      imageState.imageAnalysisEqualized ??= imageProcessing.buildImageAnalysisData(display);
+      return imageState.imageAnalysisEqualized;
     }
-    if (
-      settingsState.sourceEnhancement === "hist-eq" &&
-      !imageState.equalizedImage
-    ) {
-      imageState.equalizedImage =
-        imageProcessing.buildHistogramEqualizedCanvas(imageState.image);
-    }
-    if (
-      imageState.equalizedImage &&
-      !imageState.imageAnalysisEqualized
-    ) {
-      imageState.imageAnalysisEqualized =
-        imageProcessing.buildImageAnalysisData(imageState.equalizedImage);
-    }
+    imageState.imageAnalysisOriginal ??= imageProcessing.buildImageAnalysisData(image, originalGray.get(image));
+    return imageState.imageAnalysisOriginal;
   }
 
   function install({
@@ -83,7 +74,6 @@ export function createImageCache({
   }
 
   return Object.freeze({
-    ensure,
     getActiveAnalysis,
     getActiveImageSource,
     install,

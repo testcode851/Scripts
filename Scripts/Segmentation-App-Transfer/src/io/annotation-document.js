@@ -1,4 +1,5 @@
 import { parseCocoSegment } from "../geometry/polygon.js";
+import { validEllipseGeometry } from "../geometry/shape-transform.js";
 import { parseCurveSampling, restoreCurveSamplingPoints } from "../geometry/curve-sampling.js";
 import { normalizeCalibration } from "../analytics/analytics-data.js";
 import { createAnnotationId, createEllipseAnnotation, createPolygonAnnotation } from "../model/annotation.js";
@@ -56,12 +57,7 @@ function parseEllipse(source) {
     ry: candidate?.ry,
     rotation: candidate?.rotation === undefined ? 0 : candidate.rotation,
   };
-  if (![ellipse.cx, ellipse.cy, ellipse.rx, ellipse.ry, ellipse.rotation].every(Number.isFinite)) {
-    throw new Error("Ellipse coordinates must be finite numbers.");
-  }
-  if (ellipse.rx <= 0 || ellipse.ry <= 0) {
-    throw new Error("Ellipse radii must be greater than zero.");
-  }
+  if (!validEllipseGeometry(ellipse)) throw new Error("Ellipse coordinates must be finite and radii nonnegative.");
   return ellipse;
 }
 

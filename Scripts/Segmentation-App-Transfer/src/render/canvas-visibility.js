@@ -4,8 +4,7 @@ export function getCanvasViewport(canvas, coordinates, context) {
       canvas.width <= 0 || canvas.height <= 0 || typeof coordinates?.unscalePoint !== "function") {
     return null;
   }
-  // The emphasis stroke is 3.5px wide. Allow its full miter limit, the largest
-  // rotated control handle (10px), and an extra pixel for antialiasing.
+  // Include mitered selection strokes, rotated handles and a pixel for antialiasing.
   const miterLimit = Number.isFinite(context?.miterLimit) ? Math.max(1, context.miterLimit) : 10;
   const padding = Math.max(8, 3.5 * miterLimit) + 1;
   const first = coordinates.unscalePoint({ x: -padding, y: -padding });

@@ -5,7 +5,6 @@ import {
 import { getCanvasViewport } from "./canvas-visibility.js";
 import { isAnnotationVisible } from "../model/annotation-visibility.js";
 
-/** Paint saved annotations and the selected-polygon emphasis layer. */
 export function createCanvasAnnotationLayer({
   canvas,
   context,

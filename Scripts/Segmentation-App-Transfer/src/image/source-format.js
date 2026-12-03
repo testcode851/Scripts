@@ -72,7 +72,7 @@ function inspectPng(bytes) {
     if (!/^[A-Za-z]{4}$/.test(type) || (type === "IHDR" && pos !== 8)) throw new Error("The PNG image contains an invalid chunk header.");
     if (pngCrc(bytes, pos + 4, end) !== view.getUint32(end)) throw new Error("The PNG image contains a corrupted chunk (checksum mismatch).");
     if (["gAMA", "cHRM", "iCCP", "sRGB", "cICP"].includes(type)) hasColorProfile = true;
-    // Chromium applies the specified pre-IDAT profile; late profiles are ignored.
+    // Match Chromium's handling of orientation by using only eXIf before the first IDAT.
     if (type === "eXIf" && !idat.length) {
       if (sawExif) throw new Error("The PNG has more than one Exif profile.");
       orientation = pngOrientation(bytes.subarray(data, end));

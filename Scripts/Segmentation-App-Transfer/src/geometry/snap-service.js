@@ -1,7 +1,6 @@
 import { clamp, getFittedGridAxis } from "./math.js";
 import { findNativeEdge } from "./native-edge-snap.js";
 
-/** Own the configurable image-space snapping pipeline. */
 export function createSnapService({
   settingsState,
   coordinates,

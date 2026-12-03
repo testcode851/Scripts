@@ -2,7 +2,6 @@ import { clamp } from "../geometry/math.js";
 import { rgbToCss } from "../utils/colors.js";
 import { ellipseIntersectsViewport, polygonIntersectsViewport } from "./canvas-visibility.js";
 
-/** Build the contrast-adjusted stroke and fill used by annotation previews. */
 export function getMaskPreviewStyle(baseColor, maskContrast, fillAlpha = 0.12) {
   const contrastFactor = clamp(maskContrast / 100, 0.5, 2);
   const strokeR = clamp(Math.round((baseColor.r - 128) * contrastFactor + 128), 0, 255);
@@ -15,7 +14,7 @@ export function getMaskPreviewStyle(baseColor, maskContrast, fillAlpha = 0.12) {
   };
 }
 
-/** Return the center and four resize handles for an ellipse. */
+/** The resize handles stay on the image axes even when the ellipse is rotated. */
 export function getEllipseHandles(ellipse) {
   return [
     { type: "center", x: ellipse.cx, y: ellipse.cy },
@@ -26,7 +25,6 @@ export function getEllipseHandles(ellipse) {
   ];
 }
 
-/** Paint polygon and ellipse primitives, including editable handles. */
 export function createCanvasShapeLayer({
   context,
   interactionState,
@@ -42,7 +40,7 @@ export function createCanvasShapeLayer({
     if (points.length === 0) return;
     const overlayOpacity = options.opacity ?? settingsState.maskOpacity / 100;
     const baseColor = options.baseColor || getPolygonBaseColor(options.polygonIndex, options.annotation);
-    // Resolve colors first: even offscreen labels must keep their palette order.
+    // Allocate colors before culling so panning never changes a label's palette slot.
     if (!polygonIntersectsViewport(points, options.viewport)) return;
     if (options.regions && !options.regions.some(region => polygonIntersectsViewport(points, region))) return;
     const previewStyle = getMaskPreviewStyle(baseColor, settingsState.maskContrast);
@@ -87,7 +85,6 @@ export function createCanvasShapeLayer({
         const isActive =
           interactionState.activeVertex?.polygonIndex === options.polygonIndex &&
           interactionState.activeVertex?.pointIndex === index;
-        // Saved shapes already provide their owner; drafts retain index-based selection.
         const isSelected = options.annotation
           ? interactionState.selectedVertexKeys.has(options.annotation.id ? `${options.annotation.id}|${index}` : "")
           : isVertexSelected(options.polygonIndex, index);

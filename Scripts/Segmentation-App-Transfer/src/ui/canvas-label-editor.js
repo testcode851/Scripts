@@ -6,7 +6,6 @@ import {
 import { rememberAnnotationLabel } from "../model/annotation-labels.js";
 import { COMMANDS } from "../commands/command-names.js";
 
-/** Own the in-canvas label editor DOM, positioning, suggestions, and focus. */
 export function createCanvasLabelEditor({
   documentRoot,
   elements,

@@ -1,4 +1,3 @@
-/** Own floating-dialog visibility, trigger binding, and mouse dragging. */
 export function createFloatingDialogs({ documentRoot, entries }) {
   const dialogs = entries.map(({ dialog }) => dialog).filter(Boolean);
   let bound = false;

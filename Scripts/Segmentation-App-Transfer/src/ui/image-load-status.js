@@ -1,6 +1,5 @@
 import { clamp } from "../geometry/math.js";
 
-/** Own image-load status rendering and success-message timeout lifetime. */
 export function createImageLoadStatus({
   elements,
   imageState,

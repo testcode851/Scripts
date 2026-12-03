@@ -2,7 +2,6 @@ import { COMMANDS } from "../commands/command-names.js";
 import { createInteractionReset } from "../state/interaction-reset.js";
 import { createListenerLifecycle } from "../utils/listener-lifecycle.js";
 
-/** Owns drawing-tool state transitions and tool-strip event binding. */
 export function createToolController(options) {
   const {
     interactionState,
@@ -111,15 +110,7 @@ export function createToolController(options) {
   }
 
   function toggleVertexEdit() {
-    const endsGeometryEdit = interactionState.isDrawing
-      && Boolean(interactionState.activeVertex || interactionState.activeAnnotationDrag);
-    interactionState.vertexEditEnabled = !interactionState.vertexEditEnabled;
-    interactionReset.clearGeometryInteraction();
-    interactionReset.stopDrawing();
-    if (!interactionState.vertexEditEnabled) clearVertexSelection();
-    syncToolStripUI();
-    redraw();
-    if (endsGeometryEdit) onDocumentChange();
+    commandRegistry.execute(COMMANDS.VERTEX_EDIT_TOGGLE);
   }
 
   function bind() {

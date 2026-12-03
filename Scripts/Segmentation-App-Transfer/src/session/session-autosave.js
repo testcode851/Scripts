@@ -1,4 +1,4 @@
-/** Coordinates recovery and scheduled saves without changing document state. */
+/** Restores the saved document on startup and queues subsequent edits for autosave. */
 export function createSessionAutosave({
   store,
   capture,
@@ -82,7 +82,7 @@ export function createSessionAutosave({
       revision = saved.revision;
       let current;
       try { current = capture(); } catch { unavailable("capture"); return false; }
-      // Recovery must never silently replace work created while storage was unavailable.
+      // Report a conflict if restoring the saved session would overwrite work in the editor.
       if ((current || dirty()) && saved.value) {
         if (!dirty()) generation += 1;
         conflict();
@@ -145,7 +145,7 @@ export function createSessionAutosave({
     return !dirty();
   }
 
-  // Deliberately not async: capture happens before yielding, including pagehide flushes.
+  // Capture before yielding so pagehide queues the document as it was when the tab closed.
   function flush() {
     cancelTimer();
     if (disposed || !initialized || initializing || failure || revision === null || !dirty() || !canSave()) {

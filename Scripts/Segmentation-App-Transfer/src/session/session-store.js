@@ -7,20 +7,19 @@ function storageError(name, message) {
 }
 
 /** Stores recovery metadata and original image files in the current local project. */
-export function createSessionStore({ client = localProjectClient, kind = "session" } = {}) {
-  if (!["session", "catalog"].includes(kind)) throw new TypeError("Invalid project record type.");
+export function createSessionStore({ client = localProjectClient } = {}) {
   let closed = false;
   function checkOpen() {
     if (closed) throw storageError("SessionStorageClosedError", "Session storage is closed.");
   }
   async function read() {
     checkOpen();
-    const head = await client.json(kind);
+    const head = await client.json("session");
     if (!head || !Number.isSafeInteger(head.revision) || head.revision < 0
       || (head.value !== null && head.revision < 1)) {
       throw storageError("SessionStorageDataError", "The saved project record is invalid.");
     }
-    if (kind === "catalog" || !head.value || head.value.image === null) return head;
+    if (!head.value || head.value.image === null) return head;
     const { digest, ...image } = head.value.image || {};
     const blob = await client.readImage(image, digest);
     return { revision: head.revision, value: { ...head.value, image: { ...image, blob } } };
@@ -39,7 +38,7 @@ export function createSessionStore({ client = localProjectClient, kind = "sessio
       } else metadata = structuredClone(value);
     }
     checkOpen();
-    const saved = await client.json(kind, { method: value === null ? "DELETE" : "PUT", value: {
+    const saved = await client.json("session", { method: value === null ? "DELETE" : "PUT", value: {
       expectedRevision, ...(value === null ? {} : { value: metadata }),
     } });
     if (saved.revision !== expectedRevision + 1) throw new Error("Invalid saved session revision.");

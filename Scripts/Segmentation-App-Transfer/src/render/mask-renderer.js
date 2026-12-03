@@ -2,7 +2,6 @@ import { flattenPolygon } from "../geometry/polygon.js";
 import { getSamplingPoints } from "../geometry/curve-sampling.js";
 import { getAnnotationsByType } from "../model/annotation.js";
 
-/** Draw one flattened polygon path into a mask context. */
 export function drawMaskPolygon(context, points) {
   const flattenedPoints = flattenPolygon(points);
   if (flattenedPoints.length === 0) return;
@@ -18,7 +17,6 @@ export function drawMaskPolygon(context, points) {
   context.fill();
 }
 
-/** Draw one ellipse into a mask context. */
 export function drawMaskEllipse(context, ellipse) {
   context.beginPath();
   context.ellipse(
@@ -33,7 +31,7 @@ export function drawMaskEllipse(context, ellipse) {
   context.fill();
 }
 
-/** Force every rendered mask pixel to opaque black or white. */
+/** Threshold antialiased edges so the exported mask contains only opaque black and white. */
 export function enforceBinaryMask(context, width, height) {
   const imageData = context.getImageData(0, 0, width, height);
   const { data } = imageData;
@@ -47,7 +45,7 @@ export function enforceBinaryMask(context, width, height) {
   context.putImageData(imageData, 0, 0);
 }
 
-/** Own creation and binary rasterization of full-resolution segmentation masks. */
+/** Masks use the original image dimensions at every editor zoom level. */
 export function createMaskRenderer({ documentRoot }) {
   if (!documentRoot || typeof documentRoot.createElement !== "function") {
     throw new TypeError("Mask renderer requires a document-compatible root.");

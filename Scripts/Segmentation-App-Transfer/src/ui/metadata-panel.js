@@ -1,6 +1,5 @@
 import { formatBytes, formatImageTimestamp } from "../utils/formatting.js";
 
-/** Create the image metadata renderer with explicit state and element dependencies. */
 export function createImageMetadataPanel({ elements, imageState, renderInvalidation }) {
   const {
     metaImageName,

@@ -1,5 +1,5 @@
 import { COMMANDS } from "../commands/command-names.js";
-import { clonePolygonPoint } from "../geometry/polygon.js";
+import { canClosePolygon, clonePolygonPoint } from "../geometry/polygon.js";
 import { rememberAnnotationLabel } from "../model/annotation-labels.js";
 import {
   createEllipseAnnotation,
@@ -7,10 +7,6 @@ import {
   getAnnotationTypeIndex,
 } from "../model/annotation.js";
 
-/**
- * Owns polygon, rectangle, and ellipse creation while keeping command routing
- * and the annotation-workflow facade stable.
- */
 export function createAnnotationCreation({
   annotationState,
   interactionState,
@@ -153,13 +149,6 @@ export function createAnnotationCreation({
     return true;
   }
 
-  function isNearFirstVertex(point) {
-    if (interactionState.currentPolygon.length < 3) return false;
-    const first = scalePoint(interactionState.currentPolygon[0]);
-    const cursor = scalePoint(point);
-    return (first.x - cursor.x) ** 2 + (first.y - cursor.y) ** 2 <= closeSnapRadius ** 2;
-  }
-
   function makePolygonPoint(point, curveFrom = null) {
     const clamped = clampPointToImage(point);
     const snapped = clampPointToImage(applySnap(point));
@@ -179,7 +168,7 @@ export function createAnnotationCreation({
     const closePoint = point.x !== clamped.x || point.y !== clamped.y
       ? makePolygonPoint(point)
       : point;
-    if (isNearFirstVertex(closePoint)) {
+    if (canClosePolygon(interactionState.currentPolygon, closePoint, scalePoint, closeSnapRadius)) {
       executeCommand(COMMANDS.ANNOTATION_CREATE_POLYGON, { closePoint });
     } else if (
       interactionState.curveSegmentMode &&

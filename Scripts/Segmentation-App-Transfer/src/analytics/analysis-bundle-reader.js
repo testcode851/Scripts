@@ -302,7 +302,7 @@ async function sha256(bytes) {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-/** Read an original exported bundle without running analytics or changing any document state. */
+/** Check the bundle's hashes and compare the exported CSV with the recorded measurements. */
 export async function readAnalysisBundle(file) {
   if (!(file instanceof Blob) || file.size < 22) fail("choose an exported analysis ZIP file.");
   if (file.size > MAX_ARCHIVE_BYTES) fail("the ZIP exceeds the 256 MiB supported size limit.");

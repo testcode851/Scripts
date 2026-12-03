@@ -1,8 +1,7 @@
-"""Read one Analytics JSON request; return pixel measurements as JSON.
+"""Handle a width measurement or figure request from the local server.
 
-The unchanged benchmark evaluation's Global PCA method performs all measurements.
-Physical calibration is applied by the app after converting the benchmark's
-nominal micrometer results back to pixels.
+Global PCA reports widths in nominal micrometers. The adapter returns pixels
+so the editor can apply the scale for the current image.
 """
 
 import base64
@@ -79,7 +78,7 @@ def read_mask(payload):
 
 
 def finite_json(value):
-    """Represent missing numeric results with JSON null, never NaN."""
+    """Convert non-finite measurements to JSON null."""
     if isinstance(value, dict):
         return {key: finite_json(item) for key, item in value.items()}
     if isinstance(value, (list, tuple)):
@@ -123,11 +122,7 @@ def read_raw_image(payload):
 
 
 def render_analysis(payload):
-    """Render saved pixel measurements with the package's unchanged figure code.
-
-    This is intentionally a separate operation: changing the app's calibration
-    renders the existing measurements again without running measurement code.
-    """
+    """Render saved pixel measurements at the requested calibration."""
     import numpy as np
     import matplotlib
 
@@ -272,12 +267,10 @@ def render_analysis(payload):
 
 
 def display_segments(mask, coordinates, sampled_indices, measurements, evaluation, engine):
-    """Associate display endpoints without changing benchmark measurements.
+    """Reconstruct transect endpoints for the overlay.
 
-    The evaluator does not expose endpoints. Its package's existing PCA/walk
-    helpers supply the reaches for rendering only; reported widths always come
-    from method_global. Refuse to draw if those reaches cannot be matched to the
-    evaluator's accepted widths in order (including its optional value trim).
+    The evaluator returns widths. Pair them with endpoints in sampling order
+    after applying the evaluator's edge and outlier filters.
     """
     import numpy as np
 
@@ -309,14 +302,13 @@ def display_segments(mask, coordinates, sampled_indices, measurements, evaluatio
 
 
 def measurement_provenance(evaluation, engine):
-    """Record the code and settings used by this run without changing them."""
+    """Identify the measurement code, settings and dependencies for this run."""
     import numpy as np
     import PIL
     import scipy
     import skimage
 
-    # This bundle has no declared package version. Identify its actual source
-    # files instead; never substitute the unrelated production-pipeline config.
+    # The bundled evaluator has no version number, so its source hashes identify the build.
     benchmark = Path(engine.__file__).resolve().parents[2]
     sources = [
         {
@@ -350,9 +342,7 @@ def measurement_provenance(evaluation, engine):
             "version_basis": "source_sha256",
             "sha256": hashlib.sha256(source_manifest).hexdigest(),
             "sources": sources,
-            # The runner embeds its area/sample gates and skeleton seed, and
-            # the method embeds edge rejection/fallback. Preserve those actual
-            # policies rather than maintaining a second set of their constants.
+            # The sampling and edge-rejection rules are defined inside these functions.
             "runner_policy_source": inspect.getsource(evaluation.per_strand_medians),
             "method_policy_source": inspect.getsource(evaluation.method_global),
         },
@@ -376,7 +366,7 @@ def measurement_provenance(evaluation, engine):
 
 
 def analyze(payload):
-    """Adapt the benchmark's Global PCA results to the existing app response."""
+    """Measure each strand with Global PCA and return widths in image pixels."""
     import numpy as np
     from PIL import Image
 
@@ -387,8 +377,7 @@ def analyze(payload):
 
     mask = read_mask(payload)
     started = time.perf_counter()
-    # These labels provide display IDs/area/solidity only. The benchmark runner
-    # owns component selection, skeleton generation, sampling and measurement.
+    # Look up the display ID, area and solidity for each component the evaluator measures.
     labels = evaluation.label(mask)
     regions = {region.label: region for region in evaluation.regionprops(labels)}
     low_count_threshold = engine.Config().low_transect_threshold
@@ -413,13 +402,11 @@ def analyze(payload):
                 "segments": display_segments(component, coordinates, sampled_indices,
                                              measured, evaluation, engine),
                 "solidity": float(region.solidity),
-                # Existing UI warning only; it never excludes benchmark results.
+                # Strands below the warning threshold still count toward the image mean.
                 "low_transect_count": bool(len(widths) < low_count_threshold),
             })
         return measured
 
-    # Use the package's defaults unchanged: raw mask, seeded skeleton, stride,
-    # component/sample gates, search range, rejection/fallback and optional trim.
     medians, centroids = evaluation.per_strand_medians(mask, collect_global)
     if len(strands) != len(medians):
         raise RuntimeError("The benchmark returned inconsistent component results.")
@@ -443,7 +430,7 @@ def analyze(payload):
         "runtime_s": time.perf_counter() - started,
     }
     output = io.BytesIO()
-    # Preserve the protocol key, but show exactly the raw mask the evaluator used.
+    # The processed_mask_png field contains the binary mask passed to the evaluator.
     Image.fromarray(mask * 255).save(output, format="PNG")
     return finite_json({
         "schema_version": 1,
@@ -459,7 +446,7 @@ def analyze(payload):
 
 
 def main():
-    """Reserve stdout for the protocol; put diagnostics on stderr."""
+    """Write one JSON response to stdout and send diagnostics to stderr."""
     try:
         raw = sys.stdin.buffer.read(MAX_RENDER_REQUEST_BYTES + 1)
         if len(raw) > MAX_RENDER_REQUEST_BYTES:

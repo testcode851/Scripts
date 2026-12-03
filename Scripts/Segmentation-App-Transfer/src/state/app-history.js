@@ -1,10 +1,6 @@
 import { createSnapshotHistory } from "./snapshot-history.js";
 import { createInteractionReset } from "./interaction-reset.js";
 
-/**
- * Creates annotation undo/redo history without exposing snapshot details to
- * the application composition root.
- */
 export function createAppHistory({
   annotationState,
   interactionState,
@@ -36,7 +32,7 @@ export function createAppHistory({
       imageSize: imageState?.imageSize || null,
     };
     const snapshot = JSON.parse(JSON.stringify(raw));
-    // Keep pixel identity outside the JSON copy; failed loads can change revision.
+    // A failed image load can advance the revision while the same pixels remain on screen.
     snapshot.imageSource = imageState?.image;
     snapshot.selectedVertexKeys = [...interactionState.selectedVertexKeys];
     return snapshot;
@@ -59,8 +55,7 @@ export function createAppHistory({
     annotationState.lastPolygonLabel = snapshot.lastPolygonLabel || "polygon";
     annotationState.lastEllipseLabel = snapshot.lastEllipseLabel || "ellipse";
     annotationState.lastShapeColor = snapshot.lastShapeColor || "";
-    // Imported labels can reset the palette. Restore its order and colors before
-    // redraw, keeping the shared Map used by the catalog, exports, and recovery.
+    // Other services share this Map. Restore it in place so undo also restores palette order.
     const labelColorAssignments = getLabelColorAssignments();
     if (labelColorAssignments) {
       labelColorAssignments.clear();

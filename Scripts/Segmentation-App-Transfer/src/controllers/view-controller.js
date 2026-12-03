@@ -1,11 +1,6 @@
 import { clamp } from "../geometry/math.js";
 import { createListenerLifecycle } from "../utils/listener-lifecycle.js";
 
-/**
- * Owns canvas coordinate conversion, viewport transforms, pan state, and the
- * controls that change the viewport. The controller consumes named state
- * slices so it does not depend on the legacy flat state facade.
- */
 export function createViewController(options) {
   const {
     imageState,

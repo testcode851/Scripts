@@ -1,10 +1,7 @@
 import { COMMANDS } from "../commands/command-names.js";
 import { createListenerLifecycle } from "../utils/listener-lifecycle.js";
 
-/**
- * Owns the canvas Pointer Events lifecycle. Pointer capture keeps drag, edit,
- * marquee, and middle-button pan operations active outside the canvas.
- */
+/** Pointer capture lets a drag continue when the pointer leaves the canvas. */
 export function createPointerController(options) {
   const {
     canvas,
@@ -56,7 +53,7 @@ export function createPointerController(options) {
       try {
         canvas.setPointerCapture(event.pointerId);
       } catch {
-        // Capture is an enhancement; the document-level listener remains a fallback.
+        // Document listeners still handle the drag if the browser declines capture.
       }
     }
   }

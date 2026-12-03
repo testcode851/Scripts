@@ -1,4 +1,3 @@
-/* ── 3. TOOLBAR ──────────────────────────────────────────────────────── */
 .toolbar {
   display: flex;
   flex-wrap: wrap;
@@ -87,12 +86,12 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* File-input toolbar buttons: hide the <input>, show icon+label */
 .file-input {
   position: relative;
   overflow: hidden;
 }
 
+/* The transparent file input receives clicks anywhere on the toolbar button. */
 .file-input input {
   position: absolute;
   inset: 0;
@@ -101,7 +100,6 @@
   font-size: 0;
 }
 
-/* Zoom control group */
 .toolbar-zoom-group {
   display: flex;
   flex-direction: column;

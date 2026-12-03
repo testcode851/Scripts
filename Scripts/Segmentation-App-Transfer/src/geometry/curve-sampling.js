@@ -19,7 +19,7 @@ function getRun(record, points, allowRounded = false) {
   if (!Number.isInteger(record?.endIndex) || record.endIndex < 0 || record.endIndex >= points.length ||
       !Number.isInteger(segmentCount) || segmentCount < 2 || segmentCount >= points.length) return null;
   const startIndex = (record.endIndex - segmentCount + points.length) % points.length;
-  // Insertion appends closing-edge vertices; a run never crosses vertex zero internally.
+  // Insertions on the closing edge are appended, so a run can wrap only at its endpoint.
   if (startIndex + segmentCount > points.length) return null;
   const matches = (actual, expected) => samePoint(actual, expected) || (allowRounded &&
     finitePoint(expected) && samePoint(actual, { x: round(expected.x), y: round(expected.y) }));
@@ -31,7 +31,7 @@ function getRun(record, points, allowRounded = false) {
   return { record, startIndex, segmentCount };
 }
 
-/** Keep only complete, unchanged subdivision runs; ordinary geometry edits invalidate a run. */
+/** Reuse a subdivision record while its vertices and curve controls still match. */
 export function getValidCurveSampling(geometry) {
   const points = geometry?.points || [];
   const records = Array.isArray(geometry?.curveSampling) ? geometry.curveSampling : [];
@@ -47,7 +47,7 @@ export function getValidCurveSampling(geometry) {
   });
 }
 
-/** Resolve insertion-only subdivisions before the existing export fitting and sampling steps. */
+/** Sample the original quadratic so inserting a vertex alone preserves the rasterized outline. */
 export function getSamplingPoints(geometry) {
   const points = geometry?.points || [];
   const records = getValidCurveSampling(geometry);
@@ -63,7 +63,7 @@ export function getSamplingPoints(geometry) {
   return resolved.filter((point, index) => !omitted.has(index));
 }
 
-/** Capture the original sampling before editable quadratic controls are subdivided. */
+/** Save the parent curve before an insertion changes its control points. */
 export function prepareCurveSamplingInsertion(geometry, index) {
   const points = geometry.points;
   const records = cloneCurveSampling(getValidCurveSampling(geometry));
@@ -131,7 +131,7 @@ function sourceMatchesNodes(record) {
   return true;
 }
 
-/** Restore validated insertion geometry without accumulating native export rounding on each reload. */
+/** Restore full-precision nodes after loading rounded coordinates from annotation JSON. */
 export function restoreCurveSamplingPoints(points, records) {
   records.forEach(record => {
     const startIndex = (record.endIndex - record.nodes.length + 1 + points.length) % points.length;
@@ -144,7 +144,7 @@ export function restoreCurveSamplingPoints(points, records) {
   return points;
 }
 
-/** Validate optional native metadata rather than trusting an unrelated cached outline. */
+/** Accept saved subdivisions only when they reproduce the polygon's editable curve. */
 export function parseCurveSampling(records, points) {
   const invalid = () => { throw new Error("Polygon curve sampling must describe unchanged subdivisions of its curve."); };
   if (!Array.isArray(records) || records.length > points.length) invalid();

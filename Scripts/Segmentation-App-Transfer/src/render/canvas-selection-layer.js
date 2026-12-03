@@ -1,4 +1,3 @@
-/** Paint the active marquee selection rectangle. */
 export function createCanvasSelectionLayer({ context, interactionState }) {
   function drawSelectionBox() {
     const selectionBox = interactionState.selectionBox;

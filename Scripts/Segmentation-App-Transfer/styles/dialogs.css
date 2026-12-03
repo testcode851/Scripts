@@ -1,4 +1,3 @@
-/* ── 8. FLOATING DIALOGS ─────────────────────────────────────────────── */
 .floating-dialog {
   position: fixed;
   z-index: 900;
@@ -97,7 +96,7 @@
   margin-bottom: 10px;
 }
 
-/* ── 9. SHORTCUTS MODAL ──────────────────────────────────────────────── */
+/* Help and the image replacement prompt share these modal styles. */
 body.modal-open {
   overflow: hidden;
 }
@@ -213,7 +212,6 @@ body.modal-open {
   background: var(--surface-white);
 }
 
-/* Annotation quality review is modal only while the review is open. */
 .quality-dialog {
   width: min(660px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -321,7 +319,6 @@ body.modal-open {
   }
 }
 
-/* Reusable classes are staged until the user applies the catalog. */
 .class-catalog-dialog {
   width: min(720px, calc(100vw - 32px));
   max-height: calc(100dvh - 32px);
@@ -533,7 +530,6 @@ body.modal-open {
   }
 }
 
-/* Review tools keep full-resolution mask pixels separate from editor display. */
 .quality-dialog { width: min(1000px, calc(100vw - 32px)); }
 .quality-tabs {
   display: flex;
@@ -589,6 +585,7 @@ body.modal-open {
 .quality-preview-figures figure { min-width: 0; margin: 0; }
 .quality-preview-figures figcaption { margin-bottom: 6px; font-size: 0.88rem; }
 .quality-preview-figures canvas { display: block; width: 100%; height: auto; border: 1px solid var(--border-strong); }
+/* Keep individual mask pixels visible when the preview is enlarged. */
 #annotationQualityMaskCanvas { image-rendering: pixelated; }
 @media (max-width: 600px) {
   .quality-preview-figures[data-compare="true"] { grid-template-columns: minmax(0, 1fr); }

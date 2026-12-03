@@ -1,4 +1,3 @@
-/** Bind window resize and focus-loss behavior. */
 export function bindFeatureWindowEvents({ windowRoot, listen, actions }) {
   listen(windowRoot, "resize", () => {
     actions.resizeCanvasToImage();

@@ -1,9 +1,6 @@
 import { DEFAULT_IMAGE_DISPLAY } from "../config/settings.js";
 import { getNativeBrightnessRange } from "../image/image-processing.js";
 
-/**
- * Owns form synchronization and the application-level render fan-out.
- */
 export function createAppPresenter(options) {
   const {
     controls,
@@ -95,14 +92,14 @@ export function createAppPresenter(options) {
     onRedraw();
   }
 
-  // Pure shape selection changes the editor display, not measurement inputs.
+  // Selecting a shape leaves the mask used for measurements unchanged.
   function redrawSelection() {
     renderDomPanels();
     normalizeSelection();
     requestSelectionCanvasRender();
   }
 
-  // View/settings changes do not alter sidebar content or measurement inputs.
+  // Pan, zoom, and display settings can reuse the shape list and measurements.
   function redrawView() {
     renderMetadata();
     renderLoadStatus();

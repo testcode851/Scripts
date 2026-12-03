@@ -1,4 +1,3 @@
-/** Bind source image loading and JSON annotation import controls. */
 export function bindFeatureFileEvents({
   elements,
   listen,

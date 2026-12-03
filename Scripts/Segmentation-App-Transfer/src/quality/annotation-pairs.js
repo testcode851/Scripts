@@ -2,7 +2,7 @@ import { flattenPolygon } from "../geometry/polygon.js";
 import { getSamplingPoints } from "../geometry/curve-sampling.js";
 import { polygonUnionArea } from "../geometry/polygon-union-area.js";
 
-// Review hints only. Crossing strands are often intentional; overlaps are opt-in.
+// Crossing strands can overlap by design, so overlap warnings are opt-in.
 export const SIGNIFICANT_OVERLAP_RATIO = 0.2;
 export const PAIR_ELLIPSE_SAMPLES = 64;
 export const MAX_REVIEW_PAIRS = 2000;
@@ -42,7 +42,7 @@ function simplifyStraightVertices(points) {
   return result.slice(start);
 }
 
-// A linear least-rotation search keeps long/repeated contours bounded.
+// Canonicalize the starting vertex in linear time so cyclic shifts compare equal.
 function minimumRotation(tokens) {
   const count = tokens.length;
   let first = 0;
@@ -128,12 +128,9 @@ function prepare(annotation, typeIndex, knownArea) {
 }
 
 /**
- * Read-only, explicitly requested pair review. Polygon overlap follows the same
- * preserved curve sampling and nonzero fill as export. Ellipse overlap uses an
- * inscribed 64-segment boundary, so its ratio is an approximation. Duplicates
- * compare exact polygon segments or equivalent ellipse parameters, not labels.
- * Bounding-box sweep, pair/report limits, and a geometry-work budget prevent a
- * dense document from expanding into an unbounded all-pairs area calculation.
+ * Measure polygon overlap with the mask's curve samples and nonzero fill rule.
+ * Ellipse overlap uses an inscribed 64-sided polygon. Duplicate detection compares
+ * geometry across labels. Check pairSummary.truncated before treating the results as complete.
  */
 export function inspectAnnotationPairs(annotations, {
   includeDuplicates = false,
@@ -240,7 +237,7 @@ export function inspectAnnotationPairs(annotations, {
         else pairSummary.overlapPairs += 1;
         reportedPairs += 1;
       } catch {
-        // An unsupported numeric range cannot abort review or imply it is complete.
+        // Keep the other pairs in the report when this pair's area cannot be calculated.
         pairSummary.truncated = true;
       }
     }

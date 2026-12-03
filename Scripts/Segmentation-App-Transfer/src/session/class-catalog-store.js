@@ -1,66 +1,48 @@
-import { emptyClassCatalog, normalizeClassCatalog } from "../model/class-catalog.js";
-import { createSessionStore } from "./session-store.js";
+import { emptyClassCatalog, normalizeClassCatalog, readStoredClassCatalog } from "../model/class-catalog.js";
+import { localProjectClient } from "./local-project-client.js";
 
 const validRevision = value => Number.isSafeInteger(value) && value >= 0;
 
-/** Reuse independent atomic revision checks in the local project folder. */
 export function createClassCatalogStore({
-  client,
-  backingStore = createSessionStore({ client, kind: "catalog" }),
+  client = localProjectClient,
+  backingStore = {
+    read: () => client.json("catalog"),
+    async write(value, expectedRevision) {
+      const saved = await client.json("catalog", { method: "PUT", value: { value, expectedRevision } });
+      return saved.revision;
+    },
+  },
 } = {}) {
   let closed = false;
 
-  async function access(operation) {
+  function checkOpen() {
     if (closed) throw new Error("Class catalog storage is closed.");
-    try {
-      return await operation();
-    } catch (error) {
-      if (error.name === "ClassCatalogDataError") throw error;
-      const message = error instanceof Error ? error.message : String(error);
-      const translated = message.replace(/saved session/gi, "saved class catalog")
-        .replace(/session recovery/gi, "Class catalog")
-        .replace(/session storage/gi, "class catalog storage")
-        .replace(/session revision/gi, "class catalog revision");
-      if (translated === message) throw error;
-      const catalogError = new Error(translated, { cause: error });
-      catalogError.name = error.name || "Error";
-      throw catalogError;
-    }
   }
 
   async function load() {
-    return access(async () => {
-      const record = await backingStore.read();
-      if (!record || !validRevision(record.revision)) throw new Error("Invalid saved class catalog revision.");
-      if (record.value === null) return { revision: record.revision, catalog: emptyClassCatalog() };
-      try {
-        const value = record.value;
-        if (!value || typeof value !== "object" || Array.isArray(value)
-          || value.schemaVersion !== 1 || value.image !== null
-          || Object.keys(value).some(key => !["schemaVersion", "image", "catalog"].includes(key))) {
-          throw new Error("Invalid saved class catalog record.");
-        }
-        return { revision: record.revision, catalog: normalizeClassCatalog(value.catalog) };
-      } catch (cause) {
-        const error = new Error(`The saved class catalog is invalid. Import a backup or create a replacement in Classes, then Apply. ${cause.message}`, { cause });
-        error.name = "ClassCatalogDataError";
-        // Only a successfully read, valid revision permits explicit replacement.
-        error.catalogRevision = record.revision;
-        throw error;
-      }
-    });
+    checkOpen();
+    const record = await backingStore.read();
+    if (!record || !validRevision(record.revision) || (record.revision === 0 && record.value !== null)) {
+      throw new Error("Invalid saved class catalog revision.");
+    }
+    if (record.value === null) return { revision: record.revision, catalog: emptyClassCatalog() };
+    try {
+      return { revision: record.revision, catalog: readStoredClassCatalog(record.value) };
+    } catch (cause) {
+      const error = new Error(`The saved class catalog is invalid. Import a backup or create a replacement in Classes, then Apply. ${cause.message}`, { cause });
+      error.name = "ClassCatalogDataError";
+      error.catalogRevision = record.revision;
+      throw error;
+    }
   }
 
   async function save(catalog, expectedRevision) {
+    checkOpen();
     if (!validRevision(expectedRevision)) throw new TypeError("An expected class catalog revision is required.");
-    const normalized = normalizeClassCatalog(catalog);
-    return access(async () => {
-      const revision = await backingStore.write({ schemaVersion: 1, image: null, catalog: normalized }, expectedRevision);
-      if (!validRevision(revision) || revision !== expectedRevision + 1) {
-        throw new Error("Invalid saved class catalog revision.");
-      }
-      return revision;
-    });
+    if (!Number.isSafeInteger(expectedRevision + 1)) throw new RangeError("The class catalog revision is too large.");
+    const revision = await backingStore.write(normalizeClassCatalog(catalog), expectedRevision);
+    if (revision !== expectedRevision + 1) throw new Error("Invalid saved class catalog revision.");
+    return revision;
   }
 
   return {
@@ -69,7 +51,7 @@ export function createClassCatalogStore({
     close() {
       if (closed) return;
       closed = true;
-      backingStore.close();
+      backingStore.close?.();
     },
   };
 }

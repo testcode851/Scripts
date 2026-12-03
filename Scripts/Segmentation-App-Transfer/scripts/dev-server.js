@@ -15,7 +15,6 @@ const contentTypes = new Map([
   [".svg", "image/svg+xml"],
 ]);
 
-/** Share the development request handler with API integration tests. */
 export function createAppServer(options = {}) {
   const appRoot = options.root || root;
   const analytics = createAnalyticsHandler({ ...options, root: appRoot });

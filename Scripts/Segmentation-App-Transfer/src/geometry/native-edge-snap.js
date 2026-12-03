@@ -1,12 +1,11 @@
-// Measure opposing strips along each candidate normal. The long tangent averages
-// noise along a supported edge; the short normal keeps neighboring edges distinct.
+// Sample farther along an edge to average noise, but only a few pixels across it
+// to keep adjacent edges distinct.
 const normalDepth = 4;
 const tangentRadius = 6;
 const halo = normalDepth + tangentRadius;
 const directions = [[1, 0], [0, 1], [1, 1], [1, -1]];
 
-// Estimate the background on small overlapping neighborhoods. Keeping this
-// local matters when a single search crosses into a noisier part of an image.
+// Overlapping tiles estimate local noise when a search spans different backgrounds.
 const tileSize = 8;
 function localNoise(analysis, centerX, centerY) {
   const { width, height, gray } = analysis;
@@ -80,7 +79,7 @@ function impulseClippedPatch({ width, height, gray }, { minX, minY, maxX, maxY }
   return { left, top, stride, pixels };
 }
 
-/** Search original-resolution 16-bit samples; auxiliary storage is bounded by the snap radius. */
+/** Search native 16-bit samples using a patch around the cursor. */
 export function findNativeEdge(point, analysis, bounds, threshold) {
   const { minX, minY, maxX, maxY, anchorX, anchorY } = bounds;
   if (maxX < minX || maxY < minY) return point;
@@ -88,9 +87,8 @@ export function findNativeEdge(point, analysis, bounds, threshold) {
   const patch = impulseClippedPatch(analysis, bounds);
   const { pixels, stride } = patch;
   const tiles = buildNoiseTiles(analysis, bounds);
-  // At radius 8 and threshold 40, require five standard errors of separation.
-  // A wider search tests more positions. Increase the cutoff by the log of
-  // the extra area to limit the chance of choosing a random noise peak.
+  // A 17 Ã— 17 search at threshold 40 requires five standard errors of contrast.
+  // Larger searches use a higher cutoff because they sample more noise peaks.
   const searchArea = (maxX - minX + 1) * (maxY - minY + 1);
   const relativeArea = Math.max(1, searchArea / (17 * 17));
   const significance = Math.sqrt((25 + 2 * Math.log(relativeArea)) * threshold / 40);
@@ -144,9 +142,8 @@ export function findNativeEdge(point, analysis, bounds, threshold) {
         // Check the standard error of its actual paired differences as well.
         const pairError = count > 1 ? Math.sqrt(Math.max(0, squares - sum * sum / count) / (count * (count - 1))) : 0;
         if (contrast < significance * Math.max(pixelError, pairError)) continue;
-        // Among significant boundaries favor the transition at the cursor pixel.
-        // A short central strip sharpens localization on narrow oblique strands;
-        // decrease its weight as noise rises.
+        // Weight contrast near the candidate center to localize narrow oblique edges.
+        // Noisier patches rely more on the full strip.
         let central = pixels[center + normalStep] - pixels[center - normalStep];
         if (tangent > 0) {
           central += pixels[center + normalStep - tangentStep] - pixels[center - normalStep - tangentStep] +

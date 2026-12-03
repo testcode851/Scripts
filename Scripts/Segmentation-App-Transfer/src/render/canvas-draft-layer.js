@@ -1,6 +1,6 @@
+import { canClosePolygon } from "../geometry/polygon.js";
 import { rgbToCss } from "../utils/colors.js";
 
-/** Paint polygon, rectangle, and ellipse creation drafts. */
 export function createCanvasDraftLayer({
   context,
   interactionState,
@@ -15,16 +15,6 @@ export function createCanvasDraftLayer({
 }) {
   const { scalePoint } = coordinates;
 
-  function isNearFirstVertex(imagePoint) {
-    if (interactionState.currentPolygon.length < 3) return false;
-    const first = scalePoint(interactionState.currentPolygon[0]);
-    const cursor = scalePoint(imagePoint);
-    return (
-      (first.x - cursor.x) ** 2 + (first.y - cursor.y) ** 2 <=
-      closeSnapRadius ** 2
-    );
-  }
-
   function drawPolygonDraft() {
     if (interactionState.currentPolygon.length === 0) return;
     const rawCursorPoint = interactionState.cursorImagePos;
@@ -33,16 +23,12 @@ export function createCanvasDraftLayer({
       rawCursorPoint.x !== clampedCursor.x || rawCursorPoint.y !== clampedCursor.y
     ) ? createPreviewPolygonPoint(rawCursorPoint, interactionState.currentCurveControl) : null;
     const cursorPoint = outsidePreview || rawCursorPoint;
-    const readyToClose =
-      cursorPoint &&
-      interactionState.currentPolygon.length >= 3 &&
-      isNearFirstVertex(cursorPoint);
     const draftStroke = rgbToCss(polygonBaseColor);
     const draftFillStrong = rgbToCss(polygonBaseColor, 0.45);
     const draftFillSoft = rgbToCss(polygonBaseColor, 0.15);
     const draftClosingStroke = rgbToCss(polygonBaseColor, 0.35);
 
-    if (readyToClose) {
+    if (canClosePolygon(interactionState.currentPolygon, cursorPoint, scalePoint, closeSnapRadius)) {
       drawPolygon(interactionState.currentPolygon, {
         closed: true,
         stroke: "rgba(255, 255, 255, 0.9)",

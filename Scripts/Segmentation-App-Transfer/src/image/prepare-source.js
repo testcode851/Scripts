@@ -1,8 +1,7 @@
 import { inspectSource } from "./source-format.js";
 import { decodeNativeSamples } from "./source-decoder.js";
 
-// Snapshot the source bytes once. Readers, display adjustments and exports can
-// then share an image identity even if the selected file later changes on disk.
+// Decode and export the same byte snapshot even if the original file changes on disk.
 export function sourceFromBytes(bytes, { name, lastModified }, info = inspectSource(bytes)) {
   const originalFile = new File([bytes], name || `image.${info.format}`, {
     type: info.mimeType, lastModified,
@@ -26,12 +25,11 @@ async function decodeBrowserImage(file, ImageType) {
   }
 }
 
-/** Prepare the original-resolution drawable and analysis without mutating the editor. */
 export async function prepareSource(source, imageProcessing, { analyze = true, ImageType = globalThis.Image } = {}) {
   const { bytes, info, originalFile } = source;
   const native = await decodeNativeSamples(bytes, info);
-  // A color profile can affect the unadjusted PNG view in an existing project.
-  // Windowing and analysis always have access to the original 16-bit samples.
+  // Let the browser apply the PNG color profile for display. Windowing and analysis
+  // use the native samples when the source is 16-bit.
   const image = !native || info.hasColorProfile
     ? await decodeBrowserImage(originalFile, ImageType) : imageProcessing.buildNativeCanvas(native);
   if (image.width !== info.width || image.height !== info.height) {

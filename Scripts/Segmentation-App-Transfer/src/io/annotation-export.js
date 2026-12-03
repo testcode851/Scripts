@@ -1,4 +1,5 @@
 import { clamp, round } from "../geometry/math.js";
+import { fitEllipseInsideBounds } from "../geometry/shape-transform.js";
 import { normalizeCalibration } from "../analytics/analytics-data.js";
 import { cloneCurveSampling, getSamplingPoints, getValidCurveSampling } from "../geometry/curve-sampling.js";
 import { polygonUnionArea } from "../geometry/polygon-union-area.js";
@@ -27,22 +28,24 @@ function fitPolygonForExport(points, imageSize) {
   });
 }
 
-function fitEllipseForExport(source, imageSize) {
-  const ellipse = { ...source };
-  const maxX = Math.max(0, imageSize.width - 1);
-  const maxY = Math.max(0, imageSize.height - 1);
-  const maxRx = maxX / 2;
-  const maxRy = maxY / 2;
-  if (ellipse.rx > maxRx || ellipse.ry > maxRy) {
-    const scaleX = ellipse.rx > 0 ? maxRx / ellipse.rx : 1;
-    const scaleY = ellipse.ry > 0 ? maxRy / ellipse.ry : 1;
-    const scale = Math.min(1, scaleX, scaleY);
-    ellipse.rx *= scale;
-    ellipse.ry *= scale;
-  }
-  ellipse.cx = clamp(ellipse.cx, ellipse.rx, maxX - ellipse.rx);
-  ellipse.cy = clamp(ellipse.cy, ellipse.ry, maxY - ellipse.ry);
-  return ellipse;
+function fitEllipseForExport({ cx, cy, rx, ry, rotation }, imageSize) {
+  const ellipse = { cx, cy, rx, ry, rotation };
+  const bounds = {
+    minX: 0,
+    minY: 0,
+    maxX: Math.max(0, imageSize.width - 1),
+    maxY: Math.max(0, imageSize.height - 1),
+  };
+  fitEllipseInsideBounds(ellipse, bounds);
+  const rounded = {
+    cx: round(ellipse.cx),
+    cy: round(ellipse.cy),
+    rx: round(ellipse.rx) || ellipse.rx,
+    ry: round(ellipse.ry) || ellipse.ry,
+    rotation,
+  };
+  // At an image edge, rounding the center and radii separately can move the curve outside.
+  return fitEllipseInsideBounds(rounded, bounds) ? ellipse : rounded;
 }
 
 function polygonAnnotations(annotations) {
@@ -58,7 +61,7 @@ export function exportLlnlDocument({
   annotationTiming,
   calibration,
 }) {
-  // Preserve the original payload order: all polygons, then all ellipses.
+  // LLNL files list polygons before ellipses, regardless of drawing order.
   const orderedAnnotations = [
     ...polygonAnnotations(annotations),
     ...annotations.filter((annotation) => annotation.type === "ellipse"),
@@ -93,18 +96,12 @@ export function exportLlnlDocument({
         const ellipse = fitEllipseForExport(annotation.geometry, imageSize);
         return {
           label: annotation.label,
-          points: [[round(ellipse.cx), round(ellipse.cy)], [round(ellipse.rx), round(ellipse.ry)]],
+          points: [[ellipse.cx, ellipse.cy], [ellipse.rx, ellipse.ry]],
           group_id: null,
           shape_type: "ellipse",
           color: annotation.color,
           flags: {},
-          ellipse: {
-            cx: round(ellipse.cx),
-            cy: round(ellipse.cy),
-            rx: round(ellipse.rx),
-            ry: round(ellipse.ry),
-            rotation: ellipse.rotation,
-          },
+          ellipse,
         };
       }
       throw new TypeError(`Unsupported annotation type: ${annotation.type}`);

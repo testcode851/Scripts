@@ -73,7 +73,7 @@ function annotation(value) {
     result.geometry = {
       cx: number(geometry.cx, "Ellipse center x"),
       cy: number(geometry.cy, "Ellipse center y"),
-      // Existing vertex editing can collapse a saved ellipse to a line or point.
+      // A dragged handle can collapse an ellipse to a line or point.
       rx: number(geometry.rx, "Ellipse horizontal radius", 0),
       ry: number(geometry.ry, "Ellipse vertical radius", 0),
       rotation: number(geometry.rotation, "Ellipse rotation"),

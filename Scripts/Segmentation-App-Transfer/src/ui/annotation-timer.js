@@ -1,16 +1,7 @@
-import { round } from "../geometry/math.js";
+import { formatAnnotationTiming, formatDuration } from "../utils/formatting.js";
 
-export function formatDuration(ms) {
-  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
-  const hours = Math.floor(totalSeconds / 3600);
-  const minutes = Math.floor((totalSeconds % 3600) / 60);
-  const seconds = totalSeconds % 60;
-  return [hours, minutes, seconds]
-    .map((value) => String(value).padStart(2, "0"))
-    .join(":");
-}
+export { formatDuration };
 
-/** Own annotation timing state transitions, interval lifetime, and timer controls. */
 export function createAnnotationTimer({
   elements,
   imageState,
@@ -119,15 +110,12 @@ export function createAnnotationTimer({
   }
 
   function getMetadata() {
-    const durationMs = Math.round(getElapsedMs());
-    return {
+    return formatAnnotationTiming({
       startedAt: annotationState.annotationStartedAt,
       endedAt: annotationState.annotationEndedAt,
-      durationMs,
-      durationSeconds: round(durationMs / 1000),
-      durationDisplay: formatDuration(durationMs),
+      elapsedMs: getElapsedMs(),
       running: annotationState.annotationTimerRunning,
-    };
+    });
   }
 
   return Object.freeze({

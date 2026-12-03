@@ -3,7 +3,7 @@ import { fileURLToPath } from "node:url";
 
 const helper = fileURLToPath(new URL("./project-folder-picker.ps1", import.meta.url));
 
-/** Show a native folder dialog on the same Windows computer running the app. */
+/** Open the folder picker on the Windows host running the local server. */
 export async function pickProjectFolder({ purpose }, options = {}) {
   if (!["create", "open"].includes(purpose)) throw new TypeError("Invalid project folder selection.");
   if ((options.platform || process.platform) !== "win32") {

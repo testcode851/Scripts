@@ -1,4 +1,3 @@
-/** Present the image queue; document changes and storage belong to the caller. */
 export function createProjectDrawer({
   documentRoot = document,
   onToggle = () => {},
@@ -179,8 +178,8 @@ export function createProjectDrawer({
     if (disposed) return;
     const previous = state;
     state = { ...state, ...nextState };
-    // Status notifications do not change queue contents. Callers can supply a
-    // revision for metadata updates, or replace the project when it changes.
+    // A save-status update can reuse the rows. Without a revision, a new project
+    // object signals that the queue contents changed.
     const contentChanged = !rendered || (state.contentRevision === undefined
       ? state.project !== previous.project
       : state.contentRevision !== previous.contentRevision || state.project?.id !== previous.project?.id);

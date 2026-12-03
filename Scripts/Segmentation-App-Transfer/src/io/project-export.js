@@ -4,7 +4,7 @@ import { DEFAULT_ANNOTATION_LABELS } from "../model/annotation-labels.js";
 import { normalizeClassCatalog } from "../model/class-catalog.js";
 import { inspectAnnotationQuality } from "../quality/annotation-quality.js";
 import { validateSessionSnapshot } from "../session/session-snapshot.js";
-import { createAnnotationTimer } from "../ui/annotation-timer.js";
+import { formatAnnotationTiming } from "../utils/formatting.js";
 import { exportCocoDocument, exportLlnlDocument } from "./annotation-export.js";
 import { inspectSource } from "../image/source-format.js";
 import { rawBase64 } from "./image-base64.js";
@@ -26,16 +26,6 @@ function imageFilename(value) {
     throw new Error(`Image "${value}" has an unsafe filename for a batch ZIP. Import annotations with a safe image filename before exporting.`);
   }
   return value;
-}
-
-function timingMetadata(timer) {
-  return createAnnotationTimer({
-    elements: {}, imageState: {},
-    annotationState: {
-      annotationStartedAt: timer.startedAt, annotationEndedAt: timer.endedAt,
-      annotationElapsedMs: timer.elapsedMs, annotationTimerRunning: false,
-    },
-  }).getMetadata();
 }
 
 function exportAnnotations(snapshot, colorPalette) {
@@ -94,8 +84,7 @@ function prepareExport({
       throw new Error("An exported image has invalid display dimensions.");
     }
     const folder = `${String(index + 1).padStart(3, "0")}_${safeName(record.id, "image", 40)}`;
-    // Keep each image beside its JSON with the exact filename referenced by the
-    // existing serializer. Separate folders make repeated source names unambiguous.
+    // Keep the original name beside its annotation JSON. Per-image folders avoid filename collisions.
     const originalName = imageFilename(imageName);
     const usedNames = new Set([originalName.normalize("NFC").toLowerCase()]);
     function roleName(stem, extension) {
@@ -116,7 +105,7 @@ function prepareExport({
       payload = serialize({
         annotations: exportAnnotations(snapshot, colorPalette), imageName,
         imageSize: snapshot.imageSize, displaySize: { ...displaySize },
-        annotationTiming: timingMetadata(snapshot.timer), calibration: snapshot.calibration, classCatalog,
+        annotationTiming: formatAnnotationTiming(snapshot.timer), calibration: snapshot.calibration, classCatalog,
       });
     }
     const quality = includeJson || includeMasks
@@ -144,7 +133,6 @@ function prepareExport({
   };
 }
 
-/** Inspect the captured batch before asking the user to export any warnings. */
 export function inspectProjectExport(options) {
   return prepareExport(options).inspection;
 }
@@ -172,9 +160,8 @@ function maskBytes(canvas, size) {
   return bytes;
 }
 
-/** Build a download without modifying the editor, saved documents, or original image bytes. */
 export async function buildProjectExport(options) {
-  // Snapshot and validate every document before the first asynchronous read.
+  // Capture the annotation data before yielding to read the original files.
   const batch = prepareExport(options);
   const { maskRenderer } = options;
   if (batch.includeMasks && typeof maskRenderer?.render !== "function") {

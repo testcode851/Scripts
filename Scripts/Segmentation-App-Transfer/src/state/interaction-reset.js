@@ -1,9 +1,3 @@
-/**
- * Owns field-level reset rules for transient drawing and editing state.
- *
- * Consumers compose these focused operations to preserve the reset scope of
- * their workflow instead of repeating lists of state assignments.
- */
 export function createInteractionReset(interactionState) {
   function clearPolygonDraft() {
     interactionState.currentPolygon = [];

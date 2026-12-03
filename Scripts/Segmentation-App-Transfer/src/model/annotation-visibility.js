@@ -1,4 +1,4 @@
-/** Editor visibility never changes the document supplied to exports or analytics. */
+/** Hiding a shape in the editor leaves its geometry in the exported mask. */
 export function matchesAnnotationFilter(annotation, label = null) {
   return label === null || label === undefined || annotation?.label === label;
 }

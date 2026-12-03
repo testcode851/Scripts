@@ -5,7 +5,6 @@ import {
   fitPolygonInsideBounds,
 } from "./shape-transform.js";
 
-/** Own conversions between image/canvas space and image-bound geometry fitting. */
 export function createCoordinateService({ imageState, viewState }) {
   function getImageBounds() {
     if (!imageState.imageSize) return null;

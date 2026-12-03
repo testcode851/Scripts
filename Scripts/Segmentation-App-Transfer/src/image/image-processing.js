@@ -27,7 +27,6 @@ export function getNativeBrightnessRange(native) {
   return { minimum, maximum };
 }
 
-/** Create state-independent image enhancement and analysis operations. */
 export function createImageProcessing({ documentRoot }) {
   if (!documentRoot || typeof documentRoot.createElement !== "function") {
     throw new TypeError("Image processing requires a document-compatible canvas factory.");
@@ -44,8 +43,7 @@ export function createImageProcessing({ documentRoot }) {
   function buildNativeCanvas(native, display = DEFAULT_IMAGE_DISPLAY, surface = {}) {
     const { samples, rgb, alpha, width, height } = native;
     const { blackLevel, whiteLevel, imageContrast, sourceEnhancement } = display;
-    // The adjustable preview supplies a persistent surface during slider drags.
-    // A one-time default drawable releases its temporary pixel and mapping buffers.
+    // Slider updates reuse the canvas, pixel buffer and lookup table across frames.
     const canvas = surface.canvas ??= createCanvas(width, height);
     const context = canvas.getContext("2d");
     const pixels = surface.pixels ??= context.createImageData(width, height);
@@ -236,8 +234,7 @@ export function createImageProcessing({ documentRoot }) {
     if (width < 3 || height < 3) return null;
     let gray = samples;
     if (alpha?.includes(0)) {
-      // A fully transparent PNG pixel can contain arbitrary hidden RGB/gray.
-      // Match the canvas treatment of that pixel without modifying the source.
+      // Transparent PNG pixels may contain arbitrary color. Use zero intensity for analysis.
       gray = samples.slice();
       for (let i = 0; i < gray.length; i++) if (alpha[i] === 0) gray[i] = 0;
     }
@@ -247,8 +244,7 @@ export function createImageProcessing({ documentRoot }) {
       width, height, gray, bitDepth: 16,
       // Brightest/darkest snapping uses the occupied range for its 0–255 control.
       thresholdScale: Math.max(1, maximum - minimum) / 255,
-      // Keep the raw Sobel map available to analysis callers. Interactive edge
-      // snapping only reads a neighborhood and needs no full-image gradient.
+      // Edge snapping reads a local patch. Allocate the full Sobel map only on demand.
       get gradient() {
         if (!gradient) {
           gradient = new Float32Array(gray.length);

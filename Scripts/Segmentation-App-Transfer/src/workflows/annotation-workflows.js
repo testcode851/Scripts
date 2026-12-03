@@ -3,7 +3,6 @@ import { createAnnotationCreation } from "./annotation-creation.js";
 import { createAnnotationGeometryEdit } from "./annotation-geometry-edit.js";
 import { createAnnotationSelection } from "./annotation-selection.js";
 
-/** Own annotation creation, selection, dragging, and vertex-edit workflows. */
 export function createAnnotationWorkflows({
   annotationState,
   interactionState,

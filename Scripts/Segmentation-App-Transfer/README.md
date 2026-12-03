@@ -82,8 +82,9 @@ with autosave off. Export temporary work to keep it, or create a project to save
 the current image, annotations, calibration, classes, and active class choice.
 Opening an existing project asks before discarding temporary work. Multi-image
 batches require an explicitly opened project. Refreshing a URL containing
-`?project=...` restores only that explicitly selected project while the same app
-server is running. After restarting the server, browse to the project folder again.
+`?project=...` opens that project while the same app server is running. If it
+fails to open, choose **Retry**. After a server restart, choose **Continue without
+a project**, then use **Images → Open** to reopen the saved folder.
 
 On Windows, **Browse** opens a native folder chooser on the computer running
 `npm run dev`. If the chooser is unavailable, enter the full folder path directly.
@@ -206,7 +207,7 @@ applies. Undo history, selection, pan/zoom,
 unconfirmed label text, pointer previews, active drags, rectangle/ellipse drafts,
 and analytics results are not restored.
 
-Storage errors show a retry option without interrupting editing. If another tab
+Autosave errors show a retry option without interrupting editing. If another tab
 saves a newer session, the older tab stops saving and asks you to export its work
 before reloading; it cannot overwrite the newer saved session automatically.
 
@@ -392,9 +393,11 @@ changing the active class used for new shapes. Select a shape to toggle **Show
 on canvas** or **Locked**. Hidden shapes remain available in the filtered sidebar; locked
 shapes can be selected but cannot be moved, resized, renamed, recolored, assigned
 a different class, or deleted until unlocked. Clear All also requires unlocking
-all shapes. Duplicates start visible, unlocked, and unreviewed. Whole-document
-imports and image replacement retain their existing behavior. Visibility and
-locking never exclude annotations from JSON, masks, or analytics.
+all shapes. Duplicates start visible, unlocked, and unreviewed.
+Importing annotations into the current document replaces its entire shape list,
+including locked shapes. Opening a replacement image clears that list after the
+new image loads successfully. Visibility and locking never exclude annotations
+from JSON, masks, or analytics.
 
 Mark individual shapes **Unreviewed**, **Needs review**, or **Approved** in the
 sidebar or Review dialog; the dialog can filter this list by status and displays

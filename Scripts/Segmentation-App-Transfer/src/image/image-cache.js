@@ -1,6 +1,5 @@
 import { DEFAULT_IMAGE_DISPLAY } from "../config/settings.js";
 
-/** Own derived image sources and smart-snap analysis cache selection. */
 export function createImageCache({
   imageState,
   settingsState,

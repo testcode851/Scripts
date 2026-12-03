@@ -1,10 +1,9 @@
-/* ── 10. RESPONSIVE RULES ────────────────────────────────────────────── */
 @media (max-width: 1300px) {
   .workspace {
     grid-template-columns: 56px minmax(0, 1fr);
   }
 
-  .tips-panel {
+  .annotation-panel {
     grid-column: 1 / -1;
     position: static;
     height: auto;
@@ -48,12 +47,12 @@
     align-items: stretch;
   }
 
-  .tips-panel,
+  .annotation-panel,
   .canvas-wrap {
     min-height: 0;
   }
 
-  .tips-panel {
+  .annotation-panel {
     position: relative;
     top: auto;
     height: 100%;
@@ -92,7 +91,7 @@
     margin: 0 4px;
   }
 
-  .tips-panel {
+  .annotation-panel {
     position: static;
     height: auto;
     max-height: none;
@@ -108,7 +107,7 @@
   }
 }
 
-/* Square corners across the UI (no rounded borders). */
+/* Override component corner radii at every viewport width. */
 button,
 .toolbar-btn,
 .toolbar-zoom-btn,
@@ -123,7 +122,7 @@ button,
 .canvas-label-editor-suggestion,
 .canvas-context-menu,
 .canvas-context-menu-item,
-.tips-panel,
+.annotation-panel,
 .image-meta,
 .label-panel,
 .label-list,

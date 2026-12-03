@@ -4,7 +4,7 @@ const knownTags = new Set([
 ]);
 const fieldSize = { 1: 1, 2: 1, 3: 2, 4: 4, 13: 4, 16: 8, 18: 8 };
 
-/** Read just the image-layout fields. Private instrument metadata stays in the original file. */
+/** Read the layout tags needed to decode a single image and detect unsupported stacks. */
 export function inspectTiff(bytes) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   const littleEndian = bytes[0] === 73;

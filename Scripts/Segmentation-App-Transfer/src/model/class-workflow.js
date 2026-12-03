@@ -20,14 +20,14 @@ export function createClassWorkflow({
       && Object.keys(saved).every(key => ["version", "id", "name"].includes(key))) {
       activeChoice = { id: saved.id, name: saved.name };
     }
-  } catch { /* An unavailable preference store must not prevent annotation. */ }
+  } catch { /* Start with manual naming if the saved preference is unreadable. */ }
 
   function saveChoice() {
     try {
       const storage = getStorage();
       if (activeChoice) storage?.setItem(ACTIVE_CLASS_KEY, JSON.stringify({ version: 1, ...activeChoice }));
       else storage?.removeItem(ACTIVE_CLASS_KEY);
-    } catch { /* The current choice still works when preferences cannot be saved. */ }
+    } catch { /* Keep the selection in memory if persistence fails. */ }
   }
 
   function isClassAvailable(choice) {

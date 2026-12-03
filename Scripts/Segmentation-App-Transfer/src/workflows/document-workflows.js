@@ -15,10 +15,7 @@ import { cloneCocoIdentity } from "../model/coco-identity.js";
 import { normalizeClassCatalog, validateCatalogAnnotations } from "../model/class-catalog.js";
 import { invalidateReview, isLocked, normalizeEditorMetadata } from "../model/annotation-review.js";
 
-/**
- * Owns document-level annotation mutations and the UI workflow around them.
- * Every public mutation request still enters through the command registry.
- */
+/** The command registry decides which document edits create undo entries and when to notify autosave. */
 export function createDocumentWorkflows(options) {
   const {
     imageState,
@@ -85,8 +82,7 @@ export function createDocumentWorkflows(options) {
     return true;
   }
 
-  // The initial tool label may not match the current view filter while its
-  // creation naming popup is open. Completing that popup still names the shape.
+  // A new shape can be outside the class filter until the user gives it a label.
   const performRenameCreated = request => performRename(request, { creation: true });
 
   function validateClassAssignment({ annotationIds, classId, className } = {}) {

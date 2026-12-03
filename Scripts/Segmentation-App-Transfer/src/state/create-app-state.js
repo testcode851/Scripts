@@ -1,4 +1,3 @@
-/** Create the independently owned state slices used by application services. */
 export function createAppState(defaultSettings) {
   const slices = {
     image: {

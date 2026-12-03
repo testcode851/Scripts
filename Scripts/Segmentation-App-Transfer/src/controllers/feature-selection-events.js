@@ -1,4 +1,3 @@
-/** Bind selected-shape rename and color controls. */
 export function bindFeatureSelectionEvents({ elements, listen, alertFn, actions }) {
   listen(elements.renameSelectedPolygonButton, "click", () => {
     actions.normalizeSelectedAnnotation();

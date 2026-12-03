@@ -1,5 +1,6 @@
 import { COMMANDS } from "../commands/command-names.js";
 import { clamp } from "../geometry/math.js";
+import { resizeEllipseRadius } from "../geometry/shape-transform.js";
 import { clonePolygonPoint } from "../geometry/polygon.js";
 import { prepareCurveSamplingInsertion, finishCurveSamplingInsertion } from "../geometry/curve-sampling.js";
 import {
@@ -9,10 +10,6 @@ import {
 } from "../model/annotation.js";
 import { getReviewStatus, invalidateReview } from "../model/annotation-review.js";
 
-/**
- * Owns annotation dragging, vertex/control editing, edge insertion, and safe
- * vertex deletion while preserving command-owned mutation boundaries.
- */
 export function createAnnotationGeometryEdit({
   annotationState,
   interactionState,
@@ -228,9 +225,9 @@ export function createAnnotationGeometryEdit({
         ellipse.cy = clamped.y;
         fitEllipseInsideImage(ellipse);
       } else if (active.handleType === "right" || active.handleType === "left") {
-        ellipse.rx = Math.min(Math.abs(clamped.x - ellipse.cx), ellipse.cx, bounds.maxX - ellipse.cx);
+        resizeEllipseRadius(ellipse, "rx", Math.abs(clamped.x - ellipse.cx), bounds);
       } else {
-        ellipse.ry = Math.min(Math.abs(clamped.y - ellipse.cy), ellipse.cy, bounds.maxY - ellipse.cy);
+        resizeEllipseRadius(ellipse, "ry", Math.abs(clamped.y - ellipse.cy), bounds);
       }
       changed = Object.keys(before).some(key => before[key] !== ellipse[key]);
     } else {

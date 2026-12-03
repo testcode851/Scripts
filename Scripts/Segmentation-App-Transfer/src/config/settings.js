@@ -63,10 +63,7 @@ export const SNAP_PRESETS = Object.freeze({
   }),
 });
 
-/**
- * Normalize untrusted UI or persisted settings into the supported ranges.
- * This function is intentionally pure so it can be tested without a browser.
- */
+/** Apply the same limits to form values and settings restored from a project. */
 export function normalizeSettings(inputSettings = {}) {
   const settings = { ...DEFAULT_SETTINGS, ...inputSettings };
   const toNumber = (value, fallback) => {

@@ -1,4 +1,3 @@
-/** Central ownership map for application-level DOM elements. */
 export const DOM_SELECTORS = Object.freeze({
   canvas: "#annotationCanvas",
   imageInput: "#imageInput",
@@ -90,7 +89,6 @@ export const DOM_SELECTORS = Object.freeze({
   openDisplayBtn: "#openDisplayDialog",
 });
 
-/** Resolve the registry against a Document-compatible query root. */
 export function getDomElements(queryRoot) {
   if (!queryRoot || typeof queryRoot.querySelector !== "function") {
     throw new TypeError("A DOM query root is required");

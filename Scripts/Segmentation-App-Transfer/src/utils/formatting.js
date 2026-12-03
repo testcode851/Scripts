@@ -1,4 +1,27 @@
-/** Format raw bytes as a compact human-readable value for the metadata panel. */
+import { round } from "../geometry/math.js";
+
+export function formatDuration(ms) {
+  const totalSeconds = Math.max(0, Math.floor(ms / 1000));
+  const hours = Math.floor(totalSeconds / 3600);
+  const minutes = Math.floor((totalSeconds % 3600) / 60);
+  const seconds = totalSeconds % 60;
+  return [hours, minutes, seconds]
+    .map((value) => String(value).padStart(2, "0"))
+    .join(":");
+}
+
+export function formatAnnotationTiming({ startedAt, endedAt, elapsedMs, running = false }) {
+  const durationMs = Math.round(elapsedMs);
+  return {
+    startedAt,
+    endedAt,
+    durationMs,
+    durationSeconds: round(durationMs / 1000),
+    durationDisplay: formatDuration(durationMs),
+    running,
+  };
+}
+
 export function formatBytes(bytes) {
   if (!Number.isFinite(bytes) || bytes < 0) {
     return "-";

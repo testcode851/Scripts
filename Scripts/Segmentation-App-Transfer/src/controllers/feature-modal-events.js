@@ -1,4 +1,3 @@
-/** Bind shortcut and pending-image modal controls. */
 export function bindFeatureModalEvents({ elements, listen, actions }) {
   listen(elements.openShortcutsButton, "click", actions.openShortcutsModal);
   listen(elements.closeShortcutsButton, "click", actions.closeShortcutsModal);

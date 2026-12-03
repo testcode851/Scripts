@@ -9,7 +9,6 @@ import {
 import { getEllipseHandles } from "../render/canvas-renderer.js";
 import { createInteractionReset } from "../state/interaction-reset.js";
 
-/** Owns annotation and vertex selection plus canvas-space hit testing. */
 export function createAnnotationSelection({
   annotationState,
   interactionState,

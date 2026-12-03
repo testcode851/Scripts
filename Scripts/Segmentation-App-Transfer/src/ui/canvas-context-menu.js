@@ -1,6 +1,5 @@
 import { clamp } from "../geometry/math.js";
 
-/** Own canvas context-menu rendering, positioning, and delegated actions. */
 export function createCanvasContextMenu({
   documentRoot,
   elements,

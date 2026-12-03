@@ -10,7 +10,6 @@ export {
   getMaskPreviewStyle,
 } from "./canvas-shape-layer.js";
 
-/** Compose visible canvas layers and own animation-frame scheduling. */
 export function createCanvasRenderer({
   canvas,
   context,
@@ -125,8 +124,7 @@ export function createCanvasRenderer({
       interactionState.isPanning || uiState.activeLabelEdit);
   }
 
-  // Only explicit selection requests may reuse pixels. Geometry/label edits still
-  // request a full render, including when they mutate an annotation in place.
+  // Annotations can change in place. Only selection changes can reuse this scene.
   function captureScene() {
     return [annotationState.annotations, annotationState.annotations.length,
       canvas.width, canvas.height, imageState.image, imageState.equalizedImage,
@@ -161,8 +159,7 @@ export function createCanvasRenderer({
   function renderSelection() {
     const scene = captureScene();
     const transform = context.getTransform?.();
-    // Clipping grid strokes can change their antialiasing at fractional views.
-    // Keep the complete pass for grids so every channel stays identical.
+    // At fractional zoom, clipping a grid line can change its antialiasing.
     if (!lastPainted?.safe || hasTransientDrawing() || settingsState.gridEnabled || !imageState.image ||
         imageState.imageLoadStatus === "loading" || canvas.width <= 0 || canvas.height <= 0 ||
         !Number.isFinite(viewState.imageScale * viewState.viewZoom) ||
@@ -197,8 +194,7 @@ export function createCanvasRenderer({
       const [first, second] = regions;
       if (first.minX <= second.maxX && first.maxX >= second.minX &&
           first.minY <= second.maxY && first.maxY >= second.minY) {
-        // A concave union clip can change native raster rounding. One rectangle
-        // preserves the full-render pixels and paints their overlap only once.
+        // Copy overlapping rectangles in one pass to avoid rounding at interior clip edges.
         regions.splice(0, 2, {
           minX: Math.min(first.minX, second.minX), minY: Math.min(first.minY, second.minY),
           maxX: Math.max(first.maxX, second.maxX), maxY: Math.max(first.maxY, second.maxY),

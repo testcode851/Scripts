@@ -59,17 +59,6 @@ import { createLocalProjectDialog } from "./ui/local-project-dialog.js";
 import { prepareProjectFile, prepareProjectEntry, prepareProjectDocument, projectThumbnail, imageMetadata } from "./io/project-images.js";
 import { buildProjectExport, inspectProjectExport } from "./io/project-export.js";
 
-/*
- * Browser composition root.
- *
- * Feature algorithms live in model, workflow, renderer, controller, state,
- * image, I/O, and UI modules. This entry point resolves the DOM, creates the
- * application state and services, connects dependencies and commands, binds
- * controllers, and performs the initial render.
- */
-
-// ── SECTION 1: DOM REFERENCES ───────────────────────────────────────────
-// The registry owns selectors; this entry point only receives resolved elements.
 const {
   canvas,
   imageInput,
@@ -162,8 +151,6 @@ const {
 } = getDomElements(document);
 const ctx = canvas.getContext("2d");
 
-// Application state
-// State ownership is explicit; features read and write only their named slice.
 const stateSlices = createAppState(DEFAULT_SETTINGS);
 const {
   image: imageState,
@@ -204,15 +191,40 @@ let localProjectDialog = null;
 let leavingLocalProject = false;
 let pendingLocalProject = null;
 document.body.inert = true;
-// Load the project preference before constructing the synchronous class selector.
-// The storage adapters surface connection failures with the existing retry controls.
-await localProjectClient.initialize().catch(() => {});
+
+async function openRequestedProject() {
+  const dialog = document.getElementById("projectOpenErrorDialog");
+  const message = document.getElementById("projectOpenError");
+  const retry = document.getElementById("projectOpenRetry");
+  const standaloneUrl = new URL(location.href);
+  standaloneUrl.searchParams.delete("project");
+  document.getElementById("projectOpenStandalone").href = standaloneUrl.href;
+  dialog.addEventListener("cancel", event => event.preventDefault());
+
+  for (;;) {
+    try {
+      await localProjectClient.initialize();
+      break;
+    } catch (error) {
+      message.textContent = error.message;
+      retry.disabled = false;
+      if (!dialog.open) dialog.showModal();
+      retry.focus();
+      await new Promise(resolve => retry.addEventListener("click", resolve, { once: true }));
+      retry.disabled = true;
+      message.textContent = "Opening project…";
+    }
+  }
+  if (dialog.open) dialog.close();
+}
+
+await openRequestedProject();
 if (localProjectClient.info) {
   const projectUrl = new URL(location.href);
   projectUrl.searchParams.set("project", localProjectClient.info.id);
   window.history.replaceState(window.history.state, "", projectUrl.href);
 }
-// A standalone document can use classes without creating any on-disk project.
+// Keep classes in memory until the user creates a project.
 let temporaryCatalog = { revision: 0, value: null };
 const classCatalogStore = createClassCatalogStore(localProjectClient.info ? {} : {
   backingStore: {
@@ -298,7 +310,6 @@ const history = createAppHistory({
   onImageSizeRestore: bootstrap.method("viewController", "resizeCanvasToImage"),
 });
 
-// Application constants
 const TOOL_POLYGON = "polygon";
 const TOOL_RECTANGLE = "rectangle";
 const TOOL_ELLIPSE = "ellipse";
@@ -319,7 +330,7 @@ const LABEL_COLOR_PALETTE = Object.freeze([
   { r: 249, g: 115, b: 22 },  // orange
   { r: 8, g: 145, b: 178 },   // cyan
   { r: 168, g: 85, b: 247 },  // purple
-  { r: 194, g: 65, b: 12 },   // amber/orange deep
+  { r: 194, g: 65, b: 12 },   // burnt orange
   { r: 127, g: 29, b: 29 },   // maroon
 ]);
 const annotationCatalog = createAnnotationCatalog({
@@ -680,13 +691,13 @@ const classCatalogDialog = createClassCatalogDialog({
   getStatus: () => classCatalogError,
   reloadCatalog: reloadClassCatalog,
   applyCatalog: async (value) => {
-    // Persist first: a failed write must not change the active mapping.
     if (classCatalogError && classCatalogRecoveryRevision === null) {
       throw new Error(`${classCatalogError} Reload the saved catalog before applying changes.`);
     }
     const next = normalizeClassCatalog(value);
     validateCatalogAnnotations(next, annotationState.annotations);
     try {
+      // Keep the active catalog if the write fails or another tab saves first.
       const revision = await classCatalogStore.save(next, classCatalogRecoveryRevision ?? classCatalogRevision);
       classCatalog = next;
       classCatalogRevision = revision;
@@ -699,7 +710,7 @@ const classCatalogDialog = createClassCatalogDialog({
       classCatalogChannel?.postMessage({ revision });
       if (classCatalogError) throw new Error(`${classCatalogError} Reload the saved catalog.`);
     } catch (error) {
-      if (error.name === "SessionConflictError") {
+      if (error.name === "ClassCatalogConflictError") {
         classCatalogError = "The class catalog changed in another tab. Reload the saved catalog.";
         classCatalogRecoveryRevision = null;
         updateClassCatalogStatus();
@@ -1084,8 +1095,7 @@ const embeddedImageImporter = createEmbeddedImageImporter({
   imageState, annotationState, interactionState, imageProcessing, getClassCatalog,
   loadAnnotationData: documentWorkflows.loadAnnotationData,
   commitEmbeddedImage: ({ imported, file, ...preparedImage }) => {
-    // Preparation has already validated the complete document. Install it in
-    // one synchronous step so recovery never captures mismatched pixels/shapes.
+    // Install the image and its annotations synchronously so autosave sees a matching pair.
     sessionAutosave?.flush();
     imageLoaderController.cancelPending();
     resetAnnotationTimer();
@@ -1206,13 +1216,7 @@ pointerController.bind();
 keyboardController.bind();
 bindCommandElements(document, commandRegistry);
 
-// ── Tool strip buttons ──
-// ── Floating dialog toggles ──
-// ── Draggable floating dialogs ──
 floatingDialogs.bind();
-
-// ── Fit Window (toggle) ──
-
 canvasLabelEditorController.bind();
 canvasContextMenuController.bind();
 labelPanelsController.bind();
@@ -1425,11 +1429,15 @@ async function restoreSession(value) {
   redraw();
 }
 
+function canSaveDocument() {
+  return imageState.imageLoadStatus !== "loading"
+    && !(interactionState.isDrawing && (interactionState.activeVertex || interactionState.activeAnnotationDrag));
+}
+
 sessionAutosave = createSessionAutosave({
   store: createSessionStore(),
   enabled: Boolean(localProjectClient.info),
-  canSave: () => imageState.imageLoadStatus !== "loading"
-    && !(interactionState.isDrawing && (interactionState.activeVertex || interactionState.activeAnnotationDrag)),
+  canSave: canSaveDocument,
   capture: () => {
     if (!imageState.image && !imageState.imageSize && !imageState.imageName
       && annotationState.annotations.length === 0) return null;
@@ -1466,8 +1474,7 @@ projectController = createProjectController({
   store: createProjectStore(), legacyAutosave: legacySessionAutosave,
   initialName: localProjectClient.info?.name || "Image batch",
   canLeave: projectNavigationGuard,
-  canSave: () => imageState.imageLoadStatus === "loading"
-    || (interactionState.isDrawing && (interactionState.activeVertex || interactionState.activeAnnotationDrag)),
+  canSave: canSaveDocument,
   canComplete: () => projectNavigationGuard() || (interactionState.currentPolygon.length
     ? "Finish or cancel the polygon draft before marking this image complete." : ""),
   summarizeDocument: () => ({ name: imageState.imageName,
@@ -1531,7 +1538,7 @@ projectController = createProjectController({
   onBusy: value => {
     if (value) { projectImportGeneration += 1; embeddedImageImporter.cancelPending(); }
     for (const element of [canvasWrap, document.querySelector(".tool-strip"),
-      document.querySelector(".tips-panel"), annotationToolbar, document.querySelector(".app-page-nav")]) {
+      document.querySelector(".annotation-panel"), annotationToolbar, document.querySelector(".app-page-nav")]) {
       if (element) element.inert = value;
     }
   },
@@ -1630,7 +1637,7 @@ localProjectDialog = createLocalProjectDialog({
 });
 localProjectDialog.render(localProjectClient.info || {});
 document.getElementById("localProjectManage").addEventListener("click", () => localProjectDialog.open());
-// A multi-image queue needs a folder, while ordinary Open stays temporary.
+// Prompt for a project folder before the queue handles Add images.
 document.getElementById("projectAddImages").addEventListener("click", event => {
   if (localProjectClient.info) return;
   event.preventDefault();
@@ -1663,7 +1670,7 @@ window.addEventListener("beforeunload", (event) => {
     event.returnValue = "";
   }
 });
-// Checkpoint a running timer without making ordinary canvas redraws do storage work.
+// A timer can keep running between edits, so it needs its own autosave checkpoint.
 window.setInterval(() => {
   if (annotationState.annotationTimerRunning) sessionAutosave.notifyChange();
 }, 15000);

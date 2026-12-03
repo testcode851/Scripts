@@ -1,4 +1,4 @@
-/** Editor-only flags. Their absence preserves the original document behavior. */
+/** Missing editor flags default to visible, unlocked and unreviewed. */
 export function normalizeEditorMetadata(value) {
   if (value === undefined) return undefined;
   if (value === null || typeof value !== "object" || Array.isArray(value)) {
@@ -25,7 +25,7 @@ export function normalizeEditorMetadata(value) {
 export const getReviewStatus = annotation => annotation?.editor?.reviewStatus || "unreviewed";
 export const isLocked = annotation => annotation?.editor?.locked === true;
 
-/** An explicit needs-review marker survives editing; approval does not. */
+/** Editing clears approval and preserves an explicit needs-review flag. */
 export function invalidateReview(annotation) {
   if (getReviewStatus(annotation) !== "approved") return false;
   delete annotation.editor.reviewStatus;

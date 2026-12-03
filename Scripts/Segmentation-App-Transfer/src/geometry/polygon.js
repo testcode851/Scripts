@@ -2,6 +2,13 @@ import { round } from "./math.js";
 
 export const DEFAULT_CURVE_SEGMENT_SAMPLES = 20;
 
+export function canClosePolygon(points, cursor, scalePoint, radiusPx) {
+  if (!cursor || points.length < 3) return false;
+  const first = scalePoint(points[0]);
+  const pointer = scalePoint(cursor);
+  return (pointer.x - first.x) ** 2 + (pointer.y - first.y) ** 2 <= radiusPx ** 2;
+}
+
 export function clonePolygonPoint(point) {
   const clone = { x: point.x, y: point.y };
   if (point.curveFrom) {
@@ -18,7 +25,6 @@ export function getQuadraticPoint(start, control, end, t) {
   };
 }
 
-/** Find the nearest point on a quadratic, including endpoints and every local minimum. */
 export function getClosestPointOnQuadratic(start, control, end, point) {
   const ax = end.x - start.x - 2 * (control.x - start.x);
   const ay = end.y - start.y - 2 * (control.y - start.y);
@@ -30,8 +36,8 @@ export function getClosestPointOnQuadratic(start, control, end, point) {
   const a = { x: ax / scale, y: ay / scale };
   const b = { x: bx / scale, y: by / scale };
   const c = { x: cx / scale, y: cy / scale };
-  // Half the squared-distance derivative is a cubic. Its turning points
-  // partition [0, 1] into monotonic intervals, so no nearest-point root is missed.
+  // The derivative of squared distance is cubic. Split it at its turning points
+  // to bracket the roots for bisection.
   const cubic = 2 * (a.x * a.x + a.y * a.y);
   const quadratic = 3 * (a.x * b.x + a.y * b.y);
   const linear = b.x * b.x + b.y * b.y + 2 * (a.x * c.x + a.y * c.y);

@@ -1,4 +1,3 @@
-/** Local project selection UI; the caller saves and opens project documents. */
 export function createLocalProjectDialog({
   documentRoot = document,
   onCreate = async () => {},

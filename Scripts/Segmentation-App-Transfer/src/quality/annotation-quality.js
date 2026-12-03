@@ -3,8 +3,7 @@ import { getSamplingPoints } from "../geometry/curve-sampling.js";
 import { polygonUnionArea } from "../geometry/polygon-union-area.js";
 import { inspectAnnotationPairs } from "./annotation-pairs.js";
 
-// Image pixels squared, independent of zoom, calibration, and export rounding.
-// This is a review hint: positive areas strictly below this value are flagged.
+// Flag positive areas below this threshold, measured in original-image pixels squared.
 export const SMALL_REGION_AREA_PX2 = 4;
 
 const finitePoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
@@ -61,8 +60,7 @@ function edgesIntersect(first, second, edgeCount) {
   const adjacent = Math.abs(first.index - second.index) === 1
     || Math.abs(first.index - second.index) === edgeCount - 1;
   if (adjacent) {
-    // Adjacent edges normally share just their endpoint. Backtracking covers
-    // a positive length of the preceding edge and deserves review instead.
+    // Adjacent edges always share an endpoint. Count a collinear overlap of positive length.
     if (a !== 0 || b !== 0) return false;
     return Math.min(first.maxX, second.maxX) > Math.max(first.minX, second.minX)
       || Math.min(first.maxY, second.maxY) > Math.max(first.minY, second.minY);
@@ -123,11 +121,8 @@ function inspectEllipse(geometry) {
 }
 
 /**
- * Inspect committed annotations without changing geometry, labels, or metadata.
- * Issues follow document order; typeIndex is the existing zero-based shape index.
- * Curves follow the same preserved sampling as exported masks. Overlap between
- * separate annotations is intentionally allowed; pair hints are explicit options.
- * This performs no raster edits.
+ * Issues follow document order. typeIndex counts from zero within each shape type.
+ * Polygon areas use the same curve samples as mask export.
  */
 export function inspectAnnotationQuality(annotations, {
   smallRegionArea = SMALL_REGION_AREA_PX2, includeEllipses = true,

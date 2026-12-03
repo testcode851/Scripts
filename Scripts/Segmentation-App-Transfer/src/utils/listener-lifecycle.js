@@ -1,6 +1,3 @@
-/**
- * Tracks DOM event listeners so an owning controller can remove them together.
- */
 export function createListenerLifecycle() {
   const removers = [];
 

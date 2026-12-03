@@ -1,9 +1,5 @@
 import { createInteractionReset } from "../state/interaction-reset.js";
 
-/**
- * Owns toolbar/context-menu mode transitions that coordinate the tool and
- * annotation workflow controllers.
- */
 export function createToolActions(options) {
   const {
     interactionState,

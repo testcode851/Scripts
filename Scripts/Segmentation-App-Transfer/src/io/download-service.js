@@ -10,11 +10,6 @@ import { inspectAnnotationQuality } from "../quality/annotation-quality.js";
 import { validateCatalogAnnotations } from "../model/class-catalog.js";
 import { rawBase64 } from "./image-base64.js";
 
-/**
- * Owns browser downloads for annotation documents and segmentation masks.
- * State and browser APIs are injected so the behavior can be tested without
- * starting the complete application.
- */
 export function createDownloadService(options) {
   const {
     documentRoot = globalThis.document,
@@ -68,7 +63,7 @@ export function createDownloadService(options) {
       onExport: () => {
         if (!active || request !== exportRequest) return null;
         active = false;
-        // Recheck readiness and the reviewed document before any export side effects.
+        // The document may have changed while the review dialog was open.
         return continueExport(context, request);
       },
     });

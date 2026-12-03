@@ -15,7 +15,7 @@ function crc32(bytes) {
   return (value ^ 0xffffffff) >>> 0;
 }
 
-/** Store already-compressed PNGs and small text files without an external ZIP dependency. */
+/** Write a ZIP32 archive using the stored (uncompressed) method for every entry. */
 export function createStoredZip(entries, { allowFolders = false } = {}) {
   if (typeof allowFolders !== "boolean") throw new TypeError("Archive folder support must be true or false.");
   if (!Array.isArray(entries) || !entries.length || entries.length >= 0xffff) {
@@ -55,7 +55,7 @@ export function createStoredZip(entries, { allowFolders = false } = {}) {
     }
   }
 
-  // Validate all sizes before computing checksums or constructing any Blob.
+  // Check the ZIP32 offset limit before scanning the file contents for checksums.
   const directorySize = files.reduce((size, file) => size + 46 + file.encodedName.length, 0);
   const directoryOffset = files.reduce((size, file) => size + 30 + file.encodedName.length + file.data.byteLength, 0);
   if (directorySize >= ZIP32_LIMIT || directoryOffset + directorySize + 22 >= ZIP32_LIMIT) {
@@ -70,8 +70,8 @@ export function createStoredZip(entries, { allowFolders = false } = {}) {
     const localView = new DataView(local.buffer);
     localView.setUint32(0, 0x04034b50, true);
     localView.setUint16(4, 20, true);
-    localView.setUint16(6, 0x0800, true); // UTF-8 filenames, stored entries.
-    localView.setUint16(12, 0x0021, true); // January 1, 1980; timestamps are recorded in JSON.
+    localView.setUint16(6, 0x0800, true); // ZIP general-purpose flag for UTF-8 filenames.
+    localView.setUint16(12, 0x0021, true); // January 1, 1980 is the earliest DOS file date.
     localView.setUint32(14, checksum, true);
     localView.setUint32(18, data.byteLength, true);
     localView.setUint32(22, data.byteLength, true);
@@ -141,7 +141,6 @@ async function fileRecord(bytes) {
   };
 }
 
-/** Build a manual download from one captured analysis; this function never saves browser state. */
 export async function createAnalysisBundle({
   result, inputMaskPng, image, label, calibration, analyzedAt, exportedAt,
   selectedStrand = null, reportPng, renderingProvenance = null,
@@ -167,7 +166,7 @@ export async function createAnalysisBundle({
   const normalizedCalibration = calibration == null ? null : normalizeCalibration(calibration, image);
   if (calibration != null && !normalizedCalibration) throw new Error("The analysis calibration is invalid.");
 
-  // Snapshot metadata and formatted results before the first asynchronous operation.
+  // Capture the metadata and CSV together so they describe the same analysis.
   const metadata = JSON.parse(JSON.stringify({
     schema_version: 1,
     analyzed_at: analyzedAt,

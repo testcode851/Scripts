@@ -46,7 +46,7 @@ function validateDocument(value, requireBlob = true) {
     || (requireBlob && (!(image.blob instanceof Blob) || image.blob.size === 0))) {
     throw new TypeError("A project document needs a valid image identity, dimensions and Blob.");
   }
-  // Reuse the existing editor's validation and retain its full-precision snapshot.
+  // The caller keeps the full-precision snapshot after validation.
   validateSessionSnapshot(snapshot, image);
   return value;
 }
@@ -55,7 +55,7 @@ function dataError(error) {
   return storageError("ProjectStorageDataError", `The saved project is invalid: ${error.message}`);
 }
 
-/** Saves a batch through the local server; the browser retains only active image data. */
+/** Loads the batch manifest separately from each image's document and original file. */
 export function createProjectStore({ client = localProjectClient } = {}) {
   let closed = false;
   function checkOpen() {
@@ -88,7 +88,7 @@ export function createProjectStore({ client = localProjectClient } = {}) {
     checkOpen();
     validateDocument(document);
     const { blob, ...image } = document.session.image;
-    // Release each imported original after upload, retaining only its small snapshot.
+    // Returning only metadata lets the importer release the original after upload.
     const metadata = structuredClone({ ...document, session: { ...document.session, image } });
     const digest = await client.digest(blob);
     checkOpen();
@@ -114,7 +114,7 @@ export function createProjectStore({ client = localProjectClient } = {}) {
       }
       ids.add(document.id);
     }
-    // Detach metadata before yielding. Later edits must not alter this checkpoint.
+    // Copy the checkpoint before yielding so later edits belong to the next save.
     const value = structuredClone(project);
     const prepared = documents.map(document => {
       const { blob, ...image } = document.session.image;

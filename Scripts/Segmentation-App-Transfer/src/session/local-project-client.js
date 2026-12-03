@@ -1,4 +1,3 @@
-/** All durable editor state lives in a local project served by the app's Node process. */
 export function createLocalProjectClient({
   fetchFn = (...args) => globalThis.fetch(...args),
   projectId = new URLSearchParams(globalThis.location?.search || "").get("project"),
@@ -25,7 +24,7 @@ export function createLocalProjectClient({
         ...(value !== undefined ? { body: JSON.stringify(value) } : body !== undefined ? { body } : {}),
       });
     } catch (cause) {
-      throw new Error("The local project server is unavailable. Keep the app server running and retry saving.", { cause });
+      throw new Error("The local project server is unavailable. Check that it is running, then try again.", { cause });
     }
     if (!response.ok) {
       const failure = await response.json().catch(() => null);
@@ -38,7 +37,7 @@ export function createLocalProjectClient({
   }
 
   function initialize() {
-    // A bare app URL is an empty editor, never the server's last-used project.
+    // Opening the base URL starts a temporary session even when the server has an open project.
     if (!projectId) return Promise.resolve(null);
     if (opening) return opening;
     opening = (async () => {
@@ -122,8 +121,7 @@ export function createLocalProjectClient({
     void flushPreferences().catch(() => {});
   }
   async function list() {
-    // Project selection must remain available when the current project's files
-    // cannot be read. Listing does not require loading that project's preferences.
+    // Listing projects must work even when the selected project's preferences are unreadable.
     const data = await (await call("")).json();
     token = data.token;
     return data;

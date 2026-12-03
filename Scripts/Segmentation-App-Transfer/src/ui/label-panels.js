@@ -1,7 +1,6 @@
 import { rgbToCss } from "../utils/colors.js";
 import { getReviewStatus } from "../model/annotation-review.js";
 
-/** Own focused class controls, shape-list rendering, and delegated list events. */
 export function createLabelPanels({
   documentRoot,
   elements,
@@ -227,10 +226,9 @@ export function createLabelPanels({
       refreshInspectionControls(workflow);
       if (renderedSelectionId === interactionState.selectedAnnotationId) return;
       renderSelectedColor();
-      // Selection changes only affect the old/new highlights and color control.
       shapeButtons.get(renderedSelectionId)?.classList.remove("is-selected");
       shapeButtons.get(interactionState.selectedAnnotationId)?.classList.add("is-selected");
-      // Replacing rows used to release their focus, enabling document shortcuts.
+      // Editor shortcuts ignore events from focused row controls.
       const focusedElement = documentRoot.activeElement;
       if (polygonLabelList.contains(focusedElement)) focusedElement.blur();
       renderedSelectionId = interactionState.selectedAnnotationId;
@@ -251,8 +249,7 @@ export function createLabelPanels({
       return byCount !== 0 ? byCount : left[0].localeCompare(right[0]);
     });
     filterLabels = [...labelCountMap.keys()].sort((a, b) => a.localeCompare(b));
-    // Preserve the palette allocation order used by the former label summary.
-    // Unused catalog classes never consume a color slot.
+    // Assign palette slots in label-list order, skipping classes with no shapes.
     for (const [label, count] of uniqueItems) if (count > 0) getColorForLabel(label);
     labelListUnique.replaceChildren(createOption("", "Manual naming"), ...uniqueItems
       .filter(([label]) => classesByName.has(label))
@@ -265,7 +262,6 @@ export function createLabelPanels({
 
     const shapeFragment = documentRoot.createDocumentFragment();
     const annotationEntries = getAnnotationSequence();
-    // Resolve rows once per rebuild; keep only DOM nodes between renders.
     const annotationsById = new Map(annotationState.annotations.map(annotation => [annotation.id, annotation]));
     shapeButtons.clear();
     shapeChecks.clear();

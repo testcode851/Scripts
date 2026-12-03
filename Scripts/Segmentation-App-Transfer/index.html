@@ -23,11 +23,6 @@
       <button id="annotationTab" type="button" role="tab" aria-selected="true" aria-controls="annotationPage">Annotation</button>
       <button id="analyticsTab" type="button" role="tab" aria-selected="false" aria-controls="analyticsPage" tabindex="-1">Analytics</button>
     </nav>
-    <!--
-      ── TOOLBAR ────────────────────────────────────────────────────
-      Single unified top bar: file inputs, undo/redo, actions,
-      dialog toggle buttons, zoom controls, export.
-    -->
     <header class="toolbar" role="toolbar" aria-label="Annotation actions">
       <label class="toolbar-btn file-input" title="Open a PNG, 16-bit grayscale TIFF, or uncompressed 8-bit or 24-bit BMP">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -246,10 +241,6 @@
     </nav>
 
     <main id="annotationPage" class="workspace" role="tabpanel" aria-labelledby="annotationTab">
-      <!--
-        ── LEFT: TOOL STRIP ───────────────────────────────────────
-        Narrow icon sidebar for tool selection, matching LabelMe.
-      -->
       <aside class="tool-strip" role="toolbar" aria-label="Drawing tools">
         <button id="toolPolygon" class="tool-strip-btn active" type="button" title="Polygon">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
@@ -334,9 +325,6 @@
         </div>
       </aside>
 
-      <!--
-        ── CENTER: CANVAS ─────────────────────────────────────────
-      -->
       <div class="canvas-wrap">
         <canvas
           id="annotationCanvas"
@@ -433,10 +421,7 @@
         </div>
       </div>
 
-      <!--
-        ── RIGHT: TIPS ────────────────────────────────────────────
-      -->
-      <aside class="tips-panel" aria-label="Annotation panel">
+      <aside class="annotation-panel" aria-label="Annotation panel">
         <section class="image-meta" aria-live="polite">
           <h3 id="metaImageName" class="image-meta-name">-</h3>
           <div class="autosave-status-row">
@@ -546,12 +531,6 @@
     </main>
     <section id="analyticsPage" role="tabpanel" aria-labelledby="analyticsTab" hidden></section>
 
-    <!--
-      ── FLOATING DIALOGS ─────────────────────────────────────────
-      Non-modal popups for settings. Click toolbar button to toggle.
-    -->
-
-    <!-- Brightness / Contrast -->
     <div id="brightnessDialog" class="floating-dialog" role="dialog" aria-modal="false"
          aria-labelledby="brightnessDialogTitle" aria-hidden="true" hidden>
       <div class="floating-dialog-panel">
@@ -591,7 +570,6 @@
       </div>
     </div>
 
-    <!-- Snap Settings -->
     <div id="snapDialog" class="floating-dialog" role="dialog" aria-modal="false"
          aria-labelledby="snapDialogTitle" aria-hidden="true" hidden>
       <div class="floating-dialog-panel">
@@ -639,7 +617,6 @@
       </div>
     </div>
 
-    <!-- Display Settings -->
     <div id="displayDialog" class="floating-dialog" role="dialog" aria-modal="false"
          aria-labelledby="displayDialogTitle" aria-hidden="true" hidden>
       <div class="floating-dialog-panel">
@@ -660,9 +637,6 @@
       </div>
     </div>
 
-    <!--
-      ── KEYBOARD SHORTCUTS MODAL ───────────────────────────────
-    -->
     <div
       id="newImageConfirmModal"
       class="shortcuts-modal"
@@ -758,6 +732,16 @@
         </details>
       </div>
     </div>
+
+  <dialog id="projectOpenErrorDialog" class="project-export-dialog project-open-error" aria-labelledby="projectOpenErrorTitle" aria-describedby="projectOpenError projectOpenHelp">
+    <h2 id="projectOpenErrorTitle">Couldn’t open this project</h2>
+    <p id="projectOpenError" role="status"></p>
+    <p id="projectOpenHelp">If you restarted the local server, continue without a project, then use Images → Open to reopen the project folder.</p>
+    <div class="project-export-actions">
+      <a id="projectOpenStandalone">Continue without a project</a>
+      <button id="projectOpenRetry" type="button">Retry</button>
+    </div>
+  </dialog>
 
   <dialog id="localProjectDialog" class="project-export-dialog local-project-dialog" aria-labelledby="localProjectTitle" aria-describedby="localProjectHelp">
     <h2 id="localProjectTitle">Local projects</h2>

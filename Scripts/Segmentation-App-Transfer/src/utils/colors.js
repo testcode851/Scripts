@@ -2,7 +2,6 @@ import { clamp } from "../geometry/math.js";
 
 export const DEFAULT_SHAPE_COLOR = Object.freeze({ r: 34, g: 197, b: 94 });
 
-/** Convert an RGB color to a CSS rgb() or rgba() value. */
 export function rgbToCss(color, alpha = null) {
   const safeColor = color || DEFAULT_SHAPE_COLOR;
   if (alpha == null) {
@@ -11,7 +10,7 @@ export function rgbToCss(color, alpha = null) {
   return `rgba(${safeColor.r}, ${safeColor.g}, ${safeColor.b}, ${alpha})`;
 }
 
-/** Convert an RGB color to a six-digit hexadecimal value. */
+/** Round and clamp channels to bytes for a six-digit CSS hex color. */
 export function rgbToHex(color) {
   const safeColor = color || DEFAULT_SHAPE_COLOR;
   const toHex = (value) => clamp(Math.round(value), 0, 255).toString(16).padStart(2, "0");

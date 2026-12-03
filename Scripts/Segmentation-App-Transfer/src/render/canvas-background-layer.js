@@ -1,6 +1,5 @@
 import { clamp, getFittedGridAxis } from "../geometry/math.js";
 
-/** Paint the source image and optional alignment grid. */
 export function createCanvasBackgroundLayer({
   canvas,
   context,

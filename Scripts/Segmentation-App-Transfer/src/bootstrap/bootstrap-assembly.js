@@ -4,13 +4,6 @@ function assertNonEmptyName(value, label) {
   }
 }
 
-/**
- * Coordinates the browser composition root without owning feature behavior.
- *
- * Stages make startup order reviewable. Registered services make the few
- * unavoidable forward callbacks explicit and fail fast if startup order is
- * violated.
- */
 export function createBootstrapAssembly(stageNames) {
   if (!Array.isArray(stageNames) || stageNames.length === 0) {
     throw new TypeError("Bootstrap stages must be a non-empty array.");
@@ -73,6 +66,8 @@ export function createBootstrapAssembly(stageNames) {
     return services.get(serviceName);
   }
 
+  // A controller can take this callback before its target is registered.
+  // The target and its method must exist when the callback runs.
   function method(serviceName, methodName) {
     assertNonEmptyName(serviceName, "Bootstrap service");
     assertNonEmptyName(methodName, "Bootstrap method");

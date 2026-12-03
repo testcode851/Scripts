@@ -3,7 +3,6 @@ function createElementGuard(documentRoot) {
   return (value) => typeof HTMLElementType === "function" && value instanceof HTMLElementType;
 }
 
-/** Own modal visibility, pending image confirmation, focus restoration, and focus traps. */
 export function createModalController({ documentRoot, elements }) {
   const {
     shortcutsModal,

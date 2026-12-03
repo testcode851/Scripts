@@ -65,8 +65,7 @@ function unionLength(intervals) {
  * Geometric union area of flattened polygon arrays, using nonzero fill per polygon.
  * Slab boundaries include vertices and edge intersections, so covered height is
  * linear inside each slab and midpoint integration is exact apart from rounding.
- * Export-only: pairwise intersections are quadratic, and rescanning every slab
- * can be cubic for heavily self-intersecting inputs. Input arrays stay untouched.
+ * With n edges there can be O(nÂ²) slabs, each requiring another scan and sort.
  */
 export function polygonUnionArea(polygons) {
   if (!Array.isArray(polygons)) throw new TypeError("Polygons must be an array of coordinate arrays.");
@@ -106,7 +105,7 @@ export function polygonUnionArea(polygons) {
       const endX = (polygon[next] - minX) / width;
       const endY = (polygon[next + 1] - minY) / height;
       breakpoints.add(x);
-      // A vertical edge cannot cross a slab interior; its x is already a boundary.
+      // A vertical edge lies on a slab boundary and contributes no interior crossing.
       if (x === endX) continue;
       const edge = { x, y, dx: endX - x, dy: endY - y,
         minX: Math.min(x, endX), maxX: Math.max(x, endX),
@@ -123,7 +122,7 @@ export function polygonUnionArea(polygons) {
       if (x !== null) breakpoints.add(x);
     }
   }
-  // Do not epsilon-merge nearby x values: narrow valid components must retain area.
+  // Merging nearby x values would discard the area of narrow slabs.
   const positions = [...breakpoints].sort((a, b) => a - b);
   let normalizedArea = 0;
   let compensation = 0;

@@ -9,12 +9,11 @@ function fields(value, required, optional = []) {
   if (Object.keys(value).some(key => !allowed.has(key))) fail("unrecognized fields are not supported.");
 }
 
-/** Independent of an image document: disabled until explicitly applied. */
 export function emptyClassCatalog() {
   return { version: 1, enabled: false, classes: [] };
 }
 
-/** Validate and detach the catalog without changing IDs or merging class names. */
+/** Return a detached catalog. Class IDs and trimmed names must each be unique. */
 export function normalizeClassCatalog(value) {
   fields(value, ["version", "enabled", "classes"]);
   if (value.version !== 1) fail("the version is unsupported.");
@@ -38,6 +37,16 @@ export function normalizeClassCatalog(value) {
       ...(Object.hasOwn(entry, "supercategory") ? { supercategory: entry.supercategory } : {}) };
   });
   return { version: 1, enabled: value.enabled, classes };
+}
+
+export function readStoredClassCatalog(value) {
+  // Older projects wrapped the catalog in a session record.
+  if (isObject(value) && Object.hasOwn(value, "schemaVersion")) {
+    fields(value, ["schemaVersion", "image", "catalog"]);
+    if (value.schemaVersion !== 1 || value.image !== null) fail("invalid saved catalog record.");
+    return normalizeClassCatalog(value.catalog);
+  }
+  return normalizeClassCatalog(value);
 }
 
 export function parseClassCatalogFile(data) {
@@ -65,7 +74,7 @@ export function resolveCatalogCategory(catalog, label) {
   return entry;
 }
 
-/** Validate before document replacement or export; never modify annotations. */
+/** Check polygon labels and imported COCO category IDs against the enabled catalog. */
 export function validateCatalogAnnotations(catalog, annotations, { requireKnownLabels = false } = {}) {
   if (catalog == null) return;
   const normalized = normalizeClassCatalog(catalog);
@@ -81,7 +90,7 @@ export function validateCatalogAnnotations(catalog, annotations, { requireKnownL
     if (!source) continue;
     const originalById = byId.get(source.categoryId);
     const originalByName = byName.get(source.categoryName);
-    // Original identities still matter after relabeling: undo may restore that class.
+    // Undo can restore the original label. Check its imported category for conflicts too.
     if (originalById && originalById.name !== source.categoryName) {
       fail(`imported COCO class ID ${source.categoryId} names "${source.categoryName}", but the catalog names it "${originalById.name}".`);
     }

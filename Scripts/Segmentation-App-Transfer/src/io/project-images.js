@@ -18,7 +18,7 @@ export function imageMetadata(file, image) {
     fileType: file.type, lastModified: file.lastModified, width: image.width, height: image.height };
 }
 
-/** Prepare a thumbnail and a saved document without replacing the active editor. */
+/** Build a queue entry from the decoded image and any imported annotations. */
 export async function prepareProjectEntry({ source, imported }, imageProcessing) {
   const { image, originalFile } = await prepareSource(source, imageProcessing, { analyze: false });
   const state = createAppState({});
@@ -45,7 +45,7 @@ export async function prepareProjectFile(file, { imageProcessing, getClassCatalo
   return prepareProjectEntry({ source: await readSource(file) }, imageProcessing);
 }
 
-/** Validate dimensions and decode before touching annotations or their calibration. */
+/** Check that the decoded image dimensions match the saved annotation snapshot. */
 export async function prepareProjectDocument(entry, imageProcessing) {
   const metadata = entry?.session?.image;
   if (!(metadata?.blob instanceof Blob) || !metadata.blob.size) throw new Error("The saved image is missing.");

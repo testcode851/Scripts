@@ -4,7 +4,7 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rmdir, unlink 
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { pickProjectFolder } from "./project-folder-picker.js";
-import { normalizeClassCatalog } from "../src/model/class-catalog.js";
+import { readStoredClassCatalog } from "../src/model/class-catalog.js";
 import { validateSessionSnapshot } from "../src/session/session-snapshot.js";
 import { inspectSource } from "../src/image/source-format.js";
 
@@ -29,7 +29,7 @@ const requireRevision = value => {
   if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(value + 1)) invalid("A valid expected revision is required.");
 };
 
-// Existing version 1 projects stored every original as <id>.png with no format field.
+// Early version 1 projects stored every original as <id>.png and omitted the format.
 function storedFormat(record) {
   if (!Object.hasOwn(record, "format")) return "png";
   if (["png", "tiff", "bmp"].includes(record.format)) return record.format;
@@ -89,12 +89,6 @@ function validateDocument(document) {
   validateSession(document.session, { allowEmpty: false });
 }
 
-function validateCatalog(value) {
-  if (!isObject(value) || value.schemaVersion !== 1 || value.image !== null
-    || Object.keys(value).some(key => !["schemaVersion", "image", "catalog"].includes(key))) invalid("The saved class catalog is invalid.");
-  checked(normalizeClassCatalog, value.catalog);
-}
-
 function initialManifest(id, name) {
   return { format: "segmentation-local-project", version: 1, id, name,
     batch: { revision: 0, value: null }, session: { revision: 0, value: null },
@@ -102,8 +96,7 @@ function initialManifest(id, name) {
 }
 
 function validateCleanupManifest(manifest) {
-  // Cleanup may remove only files proven unreferenced by a fully readable document set.
-  // A damaged manifest is kept intact so a separate healthy project can still open.
+  // A missing or unreadable document can make an original look unreferenced.
   const references = new Set();
   const check = (image, digest) => {
     const record = own(manifest.images, image.id);
@@ -130,7 +123,6 @@ function validateCleanupManifest(manifest) {
   if (Object.keys(manifest.images).some(id => !references.has(id))) invalid("The project's saved images are inconsistent.");
 }
 
-/** Local project files are authoritative; browser storage is never used here. */
 export function createLocalProjectService(options = {}) {
   const token = randomBytes(32).toString("hex");
   const nonce = randomUUID();
@@ -267,7 +259,7 @@ export function createLocalProjectService(options = {}) {
       currentId = existing;
       return publicEntry(projects.get(existing));
     }
-    // Validate before taking ownership; unrelated directories are never modified.
+    // Verify the project layout before creating its lock file.
     let manifest = await manifestAt(directory);
     await plainPath(path.join(directory, "images"), true, directory);
     await acquireLock(directory);
@@ -276,7 +268,7 @@ export function createLocalProjectService(options = {}) {
       const project = { id: randomUUID(), manifestId: manifest.id, folder: directory };
       projects.set(project.id, project);
       folders.set(folderKey(directory), project.id);
-      // Only remove abandoned uploads when every document/reference is readable.
+      // Resolve all saved image references before removing abandoned uploads.
       try {
         validateCleanupManifest(manifest);
         const images = await plainPath(path.join(directory, "images"), true, directory);
@@ -287,7 +279,7 @@ export function createLocalProjectService(options = {}) {
           }
           if (entry.isFile() && /^upload-[a-f0-9-]+\.tmp$/.test(entry.name)) await unlink(path.join(images, entry.name));
         }
-      } catch { /* Preserve damaged projects and their image files for repair. */ }
+      } catch { /* Cleanup is best effort. A failure here should still allow the project to open. */ }
       currentId = project.id;
       return publicEntry(project);
     } catch (error) { await releaseLock(directory); throw error; }
@@ -309,8 +301,7 @@ export function createLocalProjectService(options = {}) {
       await atomicJson(path.join(directory, "project.json"), manifest);
       return await openProject(directory);
     } catch (error) {
-      // A failed creation must permit retrying the same folder name. Remove only
-      // this operation's unchanged manifest and empty folders, never other files.
+      // Leave the folder in place if another process added files or changed the manifest.
       try {
         await plainPath(directory, true, directory);
         const children = await readdir(directory);
@@ -326,7 +317,7 @@ export function createLocalProjectService(options = {}) {
             await rmdir(directory);
           }
         }
-      } catch { /* Preserve anything that changed or could not be safely removed. */ }
+      } catch { /* Report the creation error even if rollback fails. */ }
       throw error;
     }
   }
@@ -541,12 +532,11 @@ export function createLocalProjectService(options = {}) {
       if (request.method === "GET") {
         const manifest = await readManifest(id);
         if (section === "batch" && manifest.batch.value) validateBatch(manifest.batch.value);
-        // The catalog reader needs the observed revision to explicitly replace a corrupt catalog.
-        // Writes remain validated; a read never repairs or resets data implicitly.
         if (section === "session" && manifest.session.value) {
           validateSession(manifest.session.value);
           if (manifest.session.value.image) await checkImage(id, manifest.session.value.image, manifest.session.value.image.digest, manifest);
         }
+        // Return the revision even for a corrupt catalog so a replacement can detect concurrent edits.
         send(response, 200, section === "preferences" ? { value: manifest.preferences || { activeClass: null } } : manifest[section]); return;
       }
       if (request.method !== "PUT" && !(section === "session" && request.method === "DELETE")) {
@@ -570,9 +560,10 @@ export function createLocalProjectService(options = {}) {
         }
         requireRevision(body.expectedRevision);
         if (manifest[section].revision !== body.expectedRevision) {
+          if (section === "catalog") throw failure(409, "ClassCatalogConflictError", "Another tab changed the class catalog. Reload it before saving.");
           throw failure(409, section === "batch" ? "ProjectConflictError" : "SessionConflictError", "Another tab changed the saved project. Reload before saving over it.");
         }
-        const value = request.method === "DELETE" ? null : body.value;
+        let value = request.method === "DELETE" ? null : body.value;
         const next = structuredClone(manifest);
         if (section === "batch") {
           validateBatch(value);
@@ -594,7 +585,7 @@ export function createLocalProjectService(options = {}) {
           }
           next.documents = documents;
         } else if (section === "session" && value !== null) validateSession(value);
-        else if (section === "catalog") validateCatalog(value);
+        else if (section === "catalog") value = checked(readStoredClassCatalog, value);
         const revision = body.expectedRevision + 1;
         next[section] = { revision, value };
         await publish(id, manifest, next);

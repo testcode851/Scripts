@@ -87,7 +87,6 @@ function fileStem(name) {
   return safeFilename(String(name || "image").replace(/\.[^.]+$/, ""));
 }
 
-/** Connect the current annotation mask to local Python measurements and presentation. */
 export function createAnalyticsController({ root, imageState, annotationState, maskRenderer, imageProcessing,
   getCurrentReferenceImage = () => imageState.image, onCalibrationChange }) {
   const documentRoot = root.ownerDocument;

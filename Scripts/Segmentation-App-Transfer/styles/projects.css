@@ -1,4 +1,3 @@
-/* Image queues use the existing application palette and square controls. */
 .project-navigation {
   display: flex;
   align-items: center;
@@ -93,7 +92,7 @@ body[data-page="analytics"] .project-navigation { display: none; }
 .project-export-dialog { width: min(460px, calc(100vw - 32px)); max-height: calc(100vh - 32px); overflow: auto; padding: 20px; border: 1px solid var(--border-strong); color: var(--text); background: var(--surface); font-size: .85rem; }
 .project-export-dialog::backdrop { background: var(--modal-overlay); }
 .project-export-dialog h2 { margin: 0; font-size: 1.1rem; }
-.project-export-dialog form { display: grid; gap: 10px; }
+.project-export-dialog form, .project-open-error[open] { display: grid; gap: 10px; }
 .project-export-dialog p { margin: 0; color: var(--text-subtle); }
 .project-export-dialog fieldset { display: grid; gap: 8px; margin: 0; border: 1px solid var(--border); }
 .project-export-dialog .project-export-error { color: #953b3b; }

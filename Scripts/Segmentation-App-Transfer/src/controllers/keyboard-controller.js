@@ -1,6 +1,5 @@
 import { COMMANDS } from "../commands/command-names.js";
 
-/** Owns global shortcut precedence and command dispatch. */
 export function createKeyboardController(options) {
   const {
     target,

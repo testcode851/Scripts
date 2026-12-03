@@ -1,7 +1,6 @@
 import { readSource, prepareSource } from "./prepare-source.js";
 import { createInteractionReset } from "../state/interaction-reset.js";
 
-/** Own image replacement workflow, asynchronous loading, decoding, and processing. */
 export function createImageLoader({
   elements,
   imageState,

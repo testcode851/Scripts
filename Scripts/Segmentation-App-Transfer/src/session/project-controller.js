@@ -1,8 +1,7 @@
-/** A batch owns saved documents; the existing editor owns only its active image. */
 export function createProjectController({
   store, capture, summarizeDocument, prepareDocument, commitDocument, prepareFile,
   clearDocument = () => {},
-  legacyAutosave, canLeave = () => "", canComplete = canLeave, canSave = canLeave,
+  legacyAutosave, canLeave = () => "", canComplete = canLeave, canSave = () => !canLeave(),
   onState = () => {}, onBusy = () => {}, onLayout = () => {},
   exportDocuments = async () => {}, createId = () => crypto.randomUUID(),
   setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout, delay = 30000,
@@ -49,7 +48,7 @@ export function createProjectController({
   function cancelTimer() { if (timer !== null) clearTimeoutFn(timer); timer = null; }
   function schedule() {
     cancelTimer();
-    if (project?.activeId && dirty() && !disposed && !busy && !writing && !failure && !canSave()) {
+    if (project?.activeId && dirty() && !disposed && !busy && !writing && !failure && canSave()) {
       const timestamp = now();
       firstUnsavedAt ??= timestamp;
       lastChangeAt ??= timestamp;
@@ -99,8 +98,7 @@ export function createProjectController({
     firstUnsavedAt ??= lastChangeAt;
     let changed;
     try {
-      // Only completed images need an immediate content comparison to reopen on edits.
-      // Ordinary drawing updates lightweight counts; the full snapshot waits for a save.
+      // A completed image reopens only if its saved content changed.
       changed = summarizeDocument && project.items.find(item => item.id === project.activeId).status !== "complete"
         ? updateSummary(summarizeDocument()) : updateItem(captured());
     } catch (error) { fail(error); return; }
@@ -117,7 +115,7 @@ export function createProjectController({
     lastChangeAt = null;
     return checkpoint;
   }
-  // Explicit flushes capture synchronously, even during an earlier write/pagehide.
+  // A pagehide flush may need to queue a checkpoint while the previous save is in flight.
   function save(force) {
     if (disposed) return Promise.resolve(false);
     if (!project) return legacyAutosave.flush();
@@ -125,12 +123,12 @@ export function createProjectController({
     if (!project.activeId) return Promise.resolve(!failure && available);
     if (writing) {
       drainRequested ||= force;
-      if (force && !failure && !canSave() && generation !== savingGeneration && generation !== pendingForced?.generation) {
+      if (force && !failure && canSave() && generation !== savingGeneration && generation !== pendingForced?.generation) {
         try { pendingForced = captureSave(); } catch (error) { fail(error); }
       }
       return writing;
     }
-    if (failure || !available || canSave()) return Promise.resolve(false);
+    if (failure || !available || !canSave()) return Promise.resolve(false);
     if (!dirty()) return Promise.resolve(true);
     let first;
     try { first = captureSave(); } catch (error) { return Promise.resolve(fail(error)); }
@@ -150,7 +148,7 @@ export function createProjectController({
           checkpoint = pendingForced;
           pendingForced = null;
         } else {
-          if (canSave()) { message = "Unsaved"; return false; }
+          if (!canSave()) { message = "Unsaved"; return false; }
           checkpoint = captureSave();
         }
       }
@@ -256,8 +254,7 @@ export function createProjectController({
         try {
           entry = { ...await prepare(file), id: createId() };
           target ||= entry;
-          // Local disk storage stages one original at a time; only the first image
-          // keeps its Blob for the editor. The queue still publishes atomically.
+          // Keep the first original to open in the editor. Staged entries need only metadata.
           additions.push(store.stageDocument ? await store.stageDocument(entry) : entry);
         }
         catch (error) {

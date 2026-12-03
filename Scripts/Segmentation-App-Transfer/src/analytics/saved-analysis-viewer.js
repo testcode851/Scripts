@@ -103,7 +103,6 @@ function savedDate(value) {
   return new Date(value).toLocaleString();
 }
 
-/** Review a verified snapshot without reading or modifying the active document. */
 export function createSavedAnalysisViewer({ root }) {
   const host = root.querySelector("#analyticsSavedAnalysis");
   const documentRoot = root.ownerDocument;
@@ -111,8 +110,10 @@ export function createSavedAnalysisViewer({ root }) {
   host.innerHTML = TEMPLATE;
   const find = (suffix) => host.querySelector(`#analytics${suffix}`);
   const dialog = find("SavedDialog");
-  // The controller's lightweight test DOM does not implement native dialogs.
-  if (typeof dialog?.showModal !== "function") return { destroy() { host.replaceChildren(); } };
+  if (typeof dialog?.showModal !== "function") {
+    host.textContent = "This browser does not support opening saved analyses.";
+    return { destroy() { host.replaceChildren(); } };
+  }
 
   const input = find("BundleFile");
   const opener = find("OpenBundle");
@@ -197,7 +198,7 @@ export function createSavedAnalysisViewer({ root }) {
     find("SavedNext").disabled = start + PAGE_SIZE >= count;
   }
   function render(metadata, filename, urls) {
-    // Finish serialization before changing the displayed snapshot.
+    // If metadata serialization fails, leave the previous analysis on screen.
     const details = JSON.stringify({
       provenance: metadata.provenance, calibration: metadata.calibration, files: metadata.files,
     }, null, 2);
@@ -308,7 +309,7 @@ export function createSavedAnalysisViewer({ root }) {
   listen(closeButton, "click", close);
   listen(dialog, "cancel", (event) => { event.preventDefault(); close(); });
   listen(dialog, "close", () => { if (!dialog.open) close(); });
-  // Keep editor shortcuts out of this separate, read-only review.
+  // Keep keystrokes in the dialog from triggering annotation shortcuts.
   for (const type of ["keydown", "keyup"]) listen(dialog, type, (event) => event.stopPropagation());
   listen(find("SavedPrevious"), "click", () => {
     if (current && page > 0) { page -= 1; renderTable(); }

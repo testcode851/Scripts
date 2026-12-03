@@ -10,10 +10,6 @@ import {
 } from "./annotation-labels.js";
 import { hexToRgb, rgbToHex } from "../utils/colors.js";
 
-/**
- * Owns annotation lookup, label normalization, label-color assignment, and
- * view references derived from the unified annotation collection.
- */
 export function createAnnotationCatalog(options) {
   const {
     annotationState,
@@ -44,14 +40,6 @@ export function createAnnotationCatalog(options) {
 
   function getEllipseAnnotations() {
     return getByType("ellipse");
-  }
-
-  function getPolygonAnnotation(index) {
-    return getAt("polygon", index);
-  }
-
-  function getEllipseAnnotation(index) {
-    return getAt("ellipse", index);
   }
 
   function getSelectedAnnotation() {

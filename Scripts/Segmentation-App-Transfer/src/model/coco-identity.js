@@ -9,7 +9,7 @@ function createInstanceKey() {
 const validId = (value) => Number.isSafeInteger(value) && value >= 0;
 const invalid = (message) => { throw new Error(`Invalid COCO identity: ${message}`); };
 
-/** Keep imported COCO identity separate from the editor's per-shape identity. */
+/** Duplicated instances keep the category and receive a new instance key. */
 export function cloneCocoIdentity(value, { preserveInstance = true } = {}) {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid("metadata must be an object.");
   if (typeof value.instanceKey !== "string" || !value.instanceKey.trim()) invalid("the instance key is missing.");
@@ -31,7 +31,7 @@ export function cloneCocoIdentity(value, { preserveInstance = true } = {}) {
   };
 }
 
-/** A shared instance and category must mean the same thing throughout a document. */
+/** Polygon parts of one COCO instance must agree on annotation ID and category. */
 export function validateCocoIdentityCollection(annotations) {
   const instances = new Map();
   const annotationIds = new Map();

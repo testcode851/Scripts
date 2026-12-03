@@ -1,6 +1,5 @@
 import { DEFAULT_SETTINGS, SNAP_PRESETS } from "../config/settings.js";
 
-/** Bind settings, adjustment ranges, presets, and output-format controls. */
 export function bindFeatureSettingsEvents({
   elements,
   listen,

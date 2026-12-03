@@ -1,20 +1,11 @@
-import { flattenPolygon } from "../geometry/polygon.js";
-import { getSamplingPoints } from "../geometry/curve-sampling.js";
+import { POLYGON_FILL_RULE, sampledPolygonOutline, tracePolygonOutline } from "../geometry/polygon-outline.js";
 import { getAnnotationsByType } from "../model/annotation.js";
 
-export function drawMaskPolygon(context, points) {
-  const flattenedPoints = flattenPolygon(points);
-  if (flattenedPoints.length === 0) return;
-  context.beginPath();
-  flattenedPoints.forEach((point, index) => {
-    if (index === 0) {
-      context.moveTo(point.x, point.y);
-    } else {
-      context.lineTo(point.x, point.y);
-    }
-  });
-  context.closePath();
-  context.fill();
+export function drawMaskPolygon(context, geometry) {
+  const outline = sampledPolygonOutline(Array.isArray(geometry) ? { points: geometry } : geometry);
+  if (!outline.length) return;
+  tracePolygonOutline(context, outline);
+  context.fill(POLYGON_FILL_RULE);
 }
 
 export function drawMaskEllipse(context, ellipse) {
@@ -63,7 +54,7 @@ export function createMaskRenderer({ documentRoot }) {
     context.fillRect(0, 0, canvas.width, canvas.height);
     context.fillStyle = inverted ? "black" : "white";
     getAnnotationsByType(annotations, "polygon").forEach((annotation) => {
-      drawMaskPolygon(context, getSamplingPoints(annotation.geometry));
+      drawMaskPolygon(context, annotation.geometry);
     });
     getAnnotationsByType(annotations, "ellipse").forEach((annotation) => {
       drawMaskEllipse(context, annotation.geometry);

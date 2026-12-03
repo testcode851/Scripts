@@ -1,4 +1,5 @@
 import { normalizeCalibration } from "../analytics/analytics-data.js";
+import { validEllipseGeometry } from "../geometry/shape-transform.js";
 import { DEFAULT_IMAGE_DISPLAY, normalizeSettings } from "../config/settings.js";
 import { getValidCurveSampling, parseCurveSampling } from "../geometry/curve-sampling.js";
 import { cloneCocoIdentity, validateCocoIdentityCollection } from "../model/coco-identity.js";
@@ -69,15 +70,11 @@ function annotation(value) {
     }
   } else if (value.type === "ellipse") {
     if (Object.hasOwn(value, "coco")) fail("an ellipse cannot carry polygon COCO identity.");
-    const geometry = value.geometry;
-    result.geometry = {
-      cx: number(geometry.cx, "Ellipse center x"),
-      cy: number(geometry.cy, "Ellipse center y"),
-      // A dragged handle can collapse an ellipse to a line or point.
-      rx: number(geometry.rx, "Ellipse horizontal radius", 0),
-      ry: number(geometry.ry, "Ellipse vertical radius", 0),
-      rotation: number(geometry.rotation, "Ellipse rotation"),
-    };
+    const { cx, cy, rx, ry, rotation } = value.geometry;
+    if (rotation === undefined || !validEllipseGeometry(value.geometry)) {
+      fail("ellipse coordinates must be finite and radii nonnegative.");
+    }
+    result.geometry = { cx, cy, rx, ry, rotation };
   } else fail("an annotation type is unsupported.");
   if (Object.hasOwn(value, "editor")) {
     try {

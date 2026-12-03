@@ -1,4 +1,5 @@
 import { clonePolygonPoint } from "../geometry/polygon.js";
+import { validEllipseGeometry } from "../geometry/shape-transform.js";
 import { cloneCurveSampling } from "../geometry/curve-sampling.js";
 import { cloneCocoIdentity } from "./coco-identity.js";
 
@@ -96,8 +97,7 @@ export function isAnnotation(value) {
     return Array.isArray(value.geometry?.points);
   }
   if (value.type === "ellipse") {
-    const ellipse = value.geometry;
-    return [ellipse?.cx, ellipse?.cy, ellipse?.rx, ellipse?.ry].every(Number.isFinite);
+    return validEllipseGeometry(value.geometry);
   }
   return false;
 }

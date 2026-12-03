@@ -1269,6 +1269,8 @@ const featureController = createFeatureController({
   actions: {
     loadImage,
     getImportGeneration: () => projectImportGeneration,
+    getAnnotationImportTarget: () => imageState.image,
+    getAnnotationImportProblem: embeddedImageImporter.getImportProblem,
     loadAnnotationData: (data) => {
       if (projectController?.busy) throw new Error("Wait for the batch operation to finish before importing annotations.");
       if (projectController?.active && !projectController.project.activeId && data?.image_base64 == null) {

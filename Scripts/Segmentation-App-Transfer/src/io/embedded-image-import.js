@@ -1,4 +1,5 @@
 import { parseAnnotationDocument } from "./annotation-document.js";
+import { annotationImportProblem } from "./annotation-import-target.js";
 import { validateCatalogAnnotations } from "../model/class-catalog.js";
 import { inspectSource } from "../image/source-format.js";
 import { prepareSource, sourceFromBytes } from "../image/prepare-source.js";
@@ -45,6 +46,7 @@ export function createEmbeddedImageImporter({
   getClassCatalog = () => null, loadAnnotationData, commitEmbeddedImage,
 }) {
   let activeRequest = 0;
+  const getImportProblem = targetImage => annotationImportProblem(imageState, null, targetImage);
 
   function documentFingerprint() {
     return JSON.stringify({
@@ -63,10 +65,9 @@ export function createEmbeddedImageImporter({
 
   async function load(data, { addNewImage } = {}) {
     const request = ++activeRequest;
+    const problem = getImportProblem();
+    if (problem) throw new Error(problem);
     if (data?.image_base64 == null) return loadAnnotationData(data);
-    if (imageState.imageLoadStatus === "loading") {
-      throw new Error("Wait for the image to finish loading before importing an embedded image.");
-    }
     const { source, imported } = readEmbeddedDocument(data, getClassCatalog);
     const original = { image: imageState.image, revision: imageState.revision, fingerprint: documentFingerprint() };
     function unchanged() {
@@ -93,5 +94,5 @@ export function createEmbeddedImageImporter({
     }
   }
 
-  return Object.freeze({ load, cancelPending: () => { activeRequest += 1; } });
+  return Object.freeze({ load, getImportProblem, cancelPending: () => { activeRequest += 1; } });
 }

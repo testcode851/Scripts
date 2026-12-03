@@ -1,6 +1,7 @@
 import { COMMANDS } from "../commands/command-names.js";
 import { clamp } from "../geometry/math.js";
 import { parseAnnotationDocument } from "../io/annotation-document.js";
+import { annotationImportProblem } from "../io/annotation-import-target.js";
 import {
   createEllipseAnnotation,
   createPolygonAnnotation,
@@ -316,33 +317,27 @@ export function createDocumentWorkflows(options) {
     return true;
   }
 
+  function canApplyAnnotations(imported, targetImage) {
+    const problem = annotationImportProblem(imageState, imported.imageSize, targetImage);
+    if (problem) alertFn(problem);
+    return !problem;
+  }
+
   function loadAnnotationData(data, { preparedDocument } = {}) {
     const imported = preparedDocument || parseAnnotationDocument(data, {
       currentImageName: imageState.imageName,
     });
     // Reject before the history transaction so rollback cannot disturb active edits.
-    if (imageState.image && imported.imageSize && (
-      imported.imageSize.width !== imageState.image.width ||
-      imported.imageSize.height !== imageState.image.height
-    )) {
-      alertFn("The annotation dimensions do not match the loaded image. Load the matching image before importing these annotations.");
-      return false;
-    }
+    const targetImage = imageState.image;
+    if (!canApplyAnnotations(imported, targetImage)) return false;
     if (imported.annotations.some(annotation => annotation.coco)) {
       validateCatalogAnnotations(getClassCatalog(), imported.annotations, { requireKnownLabels: true });
     }
-    return executeCommand(COMMANDS.DOCUMENT_REPLACE, { imported });
+    return executeCommand(COMMANDS.DOCUMENT_REPLACE, { imported, targetImage });
   }
 
-  function performLoadAnnotationData({ imported }) {
-    // Measurements and calibration must refer to the loaded image's original pixels.
-    if (imageState.image && imported.imageSize && (
-      imported.imageSize.width !== imageState.image.width ||
-      imported.imageSize.height !== imageState.image.height
-    )) {
-      alertFn("The annotation dimensions do not match the loaded image. Load the matching image before importing these annotations.");
-      return false;
-    }
+  function performLoadAnnotationData({ imported, targetImage }) {
+    if (!canApplyAnnotations(imported, targetImage)) return false;
     closeLabelEditor();
     closeContextMenu();
     clearLabelColors();

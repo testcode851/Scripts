@@ -36,19 +36,18 @@ function storedFormat(record) {
   invalid("The saved image format is invalid.");
 }
 
-// Keep legacy PNG paths. Namespace other formats so orphan cleanup can
-// distinguish this project's copies from originals placed in images/ by hand.
-function originalFilename(projectId, imageId, format) {
-  return format === "png" ? `${imageId}.png` : `${projectId}.${imageId}.${format}`;
-}
+const validStorageKey = value => typeof value === "string"
+  && /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value);
 
-function managedImageId(filename, projectId) {
-  if (filename.endsWith(".png")) return filename.slice(0, -4);
-  const extension = path.extname(filename);
-  if (filename.startsWith(projectId + ".") && [".tiff", ".bmp"].includes(extension)) {
-    return filename.slice(projectId.length + 1, -extension.length);
+// New originals live alongside their ownership receipt. Earlier manifests
+// point at files directly under images/, including PNGs with no format tag.
+function originalFilename(projectId, imageId, record) {
+  const format = storedFormat(record);
+  if (Object.hasOwn(record, "storageKey")) {
+    if (!validStorageKey(record.storageKey)) invalid("The image storage key is invalid.");
+    return path.join(`upload-${record.storageKey}`, `original.${format}`);
   }
-  return null;
+  return format === "png" ? `${imageId}.png` : `${projectId}.${imageId}.${format}`;
 }
 
 function validateSession(value, { allowEmpty = true } = {}) {
@@ -103,7 +102,7 @@ function validateCleanupManifest(manifest) {
     if (!record || !validId(image.id) || record.id !== image.id || !validDigest(digest)
       || record.digest !== digest || record.width !== image.width || record.height !== image.height
       || !Number.isSafeInteger(record.size) || record.size < 1) invalid("The project's image references are invalid.");
-    storedFormat(record);
+    originalFilename(manifest.id, image.id, record);
     references.add(image.id);
   };
   if (manifest.batch.value !== null) validateBatch(manifest.batch.value);
@@ -272,17 +271,39 @@ export function createLocalProjectService(options = {}) {
       try {
         validateCleanupManifest(manifest);
         const images = await plainPath(path.join(directory, "images"), true, directory);
+        const savedKeys = new Set(Object.values(manifest.images).map(record => record.storageKey));
         for (const entry of await readdir(images, { withFileTypes: true })) {
-          const imageId = managedImageId(entry.name, manifest.id);
-          if (entry.isFile() && validId(imageId) && !Object.hasOwn(manifest.images, imageId)) {
-            await unlink(path.join(images, entry.name));
+          const key = entry.name.slice("upload-".length);
+          if (entry.isDirectory() && entry.name.startsWith("upload-") && validStorageKey(key) && !savedKeys.has(key)) {
+            // An unreadable receipt does not prevent recovery of other uploads.
+            await discardOwnedUpload(images, key, manifest.id).catch(() => {});
           }
-          if (entry.isFile() && /^upload-[a-f0-9-]+\.tmp$/.test(entry.name)) await unlink(path.join(images, entry.name));
         }
       } catch { /* Cleanup is best effort. A failure here should still allow the project to open. */ }
       currentId = project.id;
       return publicEntry(project);
     } catch (error) { await releaseLock(directory); throw error; }
+  }
+
+  async function discardOwnedUpload(images, storageKey, projectId) {
+    const directory = await plainPath(path.join(images, `upload-${storageKey}`), true);
+    const entries = await readdir(directory, { withFileTypes: true });
+    if (!entries.every(entry => entry.isFile() && ["owner.json", "incoming.tmp", "original.png",
+      "original.tiff", "original.bmp"].includes(entry.name))) return;
+    if (!entries.some(entry => entry.name === "owner.json")) return;
+    const receipt = path.join(directory, "owner.json");
+    const owner = JSON.parse(await readFile(receipt, "utf8"));
+    if (owner?.projectId !== projectId || owner.storageKey !== storageKey || !validDigest(owner.digest)) return;
+    for (const entry of entries.filter(entry => entry.name.startsWith("original."))) {
+      const hash = createHash("sha256");
+      for await (const chunk of createReadStream(path.join(directory, entry.name))) hash.update(chunk);
+      if (hash.digest("hex") !== owner.digest) return;
+    }
+    for (const entry of entries) {
+      if (entry.name !== "owner.json") await unlink(path.join(directory, entry.name));
+    }
+    await unlink(receipt);
+    await rmdir(directory);
   }
 
   async function createProject(name, location) {
@@ -326,8 +347,10 @@ export function createLocalProjectService(options = {}) {
     const record = own(manifest.images, imageId) || staged.get(id)?.get(imageId);
     if (!record || record.id !== imageId || !validDigest(record.digest) || !validSize(record)
       || !Number.isSafeInteger(record.size) || record.size < 1) invalid("The saved image is missing or invalid.");
-    const filename = originalFilename(manifest.id, imageId, storedFormat(record));
-    const target = await plainPath(path.join(await plainPath(path.join(folder(id), "images"), true), filename));
+    const filename = originalFilename(manifest.id, imageId, record);
+    const images = await plainPath(path.join(folder(id), "images"), true);
+    if (record.storageKey) await plainPath(path.join(images, path.dirname(filename)), true);
+    const target = await plainPath(path.join(images, filename));
     if ((await lstat(target)).size !== record.size) invalid("The saved image size no longer matches its document.");
     return record;
   }
@@ -348,13 +371,20 @@ export function createLocalProjectService(options = {}) {
     if (next.session.value?.image) references.set(next.session.value.image.id,
       await checkImage(id, next.session.value.image, next.session.value.image.digest, previous));
     next.images = Object.fromEntries(references);
-    const removedFiles = Object.entries(previous.images)
+    const removed = Object.entries(previous.images)
       .filter(([imageId]) => validId(imageId) && !references.has(imageId))
-      .map(([imageId, record]) => originalFilename(previous.id, imageId, storedFormat(record)));
+      .map(([imageId, record]) => ({
+        filename: originalFilename(previous.id, imageId, record), storageKey: record.storageKey,
+      }));
     await atomicJson(path.join(folder(id), "project.json"), next);
     for (const imageId of references.keys()) staged.get(id)?.delete(imageId);
-    for (const filename of removedFiles) {
-      await unlink(path.join(folder(id), "images", filename)).catch(() => {});
+    const images = path.join(folder(id), "images");
+    for (const { filename, storageKey } of removed) {
+      if (storageKey) {
+        await discardOwnedUpload(images, storageKey, previous.id).catch(() => {});
+      } else {
+        await unlink(path.join(images, filename)).catch(() => {});
+      }
     }
   }
 
@@ -367,11 +397,17 @@ export function createLocalProjectService(options = {}) {
     const length = Number(request.headers["content-length"] || 0);
     if (length > maxImageBytes) throw failure(413, "ProjectImageTooLargeError", "This image exceeds the local project upload limit.");
     const directory = await plainPath(path.join(folder(id), "images"), true);
-    const temporary = path.join(directory, `upload-${randomUUID()}.tmp`);
+    const projectId = projects.get(id).manifestId;
+    const storageKey = randomUUID();
+    const uploadFolder = path.join(directory, `upload-${storageKey}`);
+    await mkdir(uploadFolder);
+    const temporary = path.join(uploadFolder, "incoming.tmp");
+    let retainUpload = false;
     let handle;
     let size = 0;
     const hash = createHash("sha256");
     try {
+      await atomicJson(path.join(uploadFolder, "owner.json"), { projectId, storageKey, digest: expected });
       handle = await open(temporary, "wx");
       for await (const chunk of request) {
         size += chunk.length;
@@ -395,24 +431,20 @@ export function createLocalProjectService(options = {}) {
         }
         await imageRecord(id, imageId, manifest);
       } else {
-        const target = path.join(directory, originalFilename(manifest.id, imageId, source.format));
-        // An orphan from an interrupted upload may exist; only identical bytes may reuse it.
-        try {
-          await plainPath(target);
-          if (createHash("sha256").update(await readFile(target)).digest("hex") !== digest) {
-            throw failure(409, "ProjectImageIdentityError", "An image identity cannot be reused for different image bytes.");
-          }
-        } catch (error) {
-          if (error.code !== "ENOENT") throw error;
-          await rename(temporary, target);
-        }
+        const record = { id: imageId, storageKey, digest, size, width, height, format: source.format };
+        await rename(temporary, path.join(directory, originalFilename(manifest.id, imageId, record)));
         if (!staged.has(id)) staged.set(id, new Map());
-        staged.get(id).set(imageId, { id: imageId, digest, size, width, height, format: source.format });
+        staged.get(id).set(imageId, record);
+        retainUpload = true;
       }
       return { digest, size };
     } finally {
       await handle?.close().catch(() => {});
-      await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
+      if (!retainUpload) {
+        await unlink(temporary).catch(error => { if (error.code !== "ENOENT") throw error; });
+        await unlink(path.join(uploadFolder, "owner.json")).catch(error => { if (error.code !== "ENOENT") throw error; });
+        await rmdir(uploadFolder);
+      }
     }
   }
 
@@ -513,7 +545,7 @@ export function createLocalProjectService(options = {}) {
             response.writeHead(200, { "Content-Type": `image/${format}`, "Content-Length": image.size,
               "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff", "X-Image-Digest": image.digest });
             if (request.method === "HEAD") response.end();
-            else await pipeline(createReadStream(path.join(folder(id), "images", originalFilename(manifest.id, imageId, format))), response);
+            else await pipeline(createReadStream(path.join(folder(id), "images", originalFilename(manifest.id, imageId, image))), response);
           });
         } else throw failure(405, "ProjectRequestError", "Unsupported image operation.");
         return;

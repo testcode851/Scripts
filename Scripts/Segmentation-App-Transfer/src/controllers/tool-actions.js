@@ -12,12 +12,6 @@ export function createToolActions(options) {
   } = options;
   const interactionReset = createInteractionReset(interactionState);
 
-  function disableVertexEditing() {
-    interactionState.vertexEditEnabled = false;
-    interactionReset.clearGeometryInteraction();
-    clearVertexSelection();
-  }
-
   function toggleVertexEditMode() {
     const endsGeometryEdit = interactionState.isDrawing
       && Boolean(interactionState.activeVertex || interactionState.activeAnnotationDrag);
@@ -28,17 +22,6 @@ export function createToolActions(options) {
     syncToolStrip();
     redraw();
     if (endsGeometryEdit) onDocumentChange();
-  }
-
-  function switchTool(tool) {
-    const endsGeometryEdit = interactionState.vertexEditEnabled && interactionState.isDrawing
-      && Boolean(interactionState.activeVertex || interactionState.activeAnnotationDrag);
-    const clearsFixedDraft = interactionState.currentPolygon.length > 0
-      || Boolean(interactionState.currentCurveControl);
-    if (interactionState.vertexEditEnabled) disableVertexEditing();
-    setTool(tool);
-    syncToolStrip();
-    if (endsGeometryEdit && !clearsFixedDraft) onDocumentChange();
   }
 
   function toggleCurveSegmentMode() {
@@ -59,7 +42,7 @@ export function createToolActions(options) {
   }
 
   return {
-    switchTool,
+    switchTool: setTool,
     toggleCurveSegmentMode,
     toggleVertexEditMode,
   };

@@ -1,3 +1,5 @@
+import { createListenerLifecycle } from "../utils/listener-lifecycle.js";
+
 export function createProjectDrawer({
   documentRoot = document,
   onToggle = () => {},
@@ -23,19 +25,13 @@ export function createProjectDrawer({
   const elements = Object.fromEntries(ids.map(id => [id, find(`project${id}`)]));
   const workspace = find("annotationPage");
   const rows = new Map();
-  const listeners = [];
+  const { listen, clear: clearListeners } = createListenerLifecycle();
   let state = { project: null, activeId: null, busy: false, saving: false, error: "", expanded: false };
   let visibleIds = [];
   let disposed = false;
   let rendered = false;
   let summary = { index: -1, current: null, complete: 0 };
   let cleanup = null;
-
-  function listen(element, type, handler) {
-    if (!element) return;
-    element.addEventListener(type, handler);
-    listeners.push(() => element.removeEventListener(type, handler));
-  }
 
   function set(element, key, value) {
     if (element && element[key] !== value) element[key] = value;
@@ -357,7 +353,7 @@ export function createProjectDrawer({
     setStatus,
     dispose() {
       disposed = true;
-      for (const remove of listeners) remove();
+      clearListeners();
       rows.clear();
     },
   };

@@ -1,4 +1,4 @@
-import { flattenPolygon } from "../geometry/polygon.js";
+import { finitePoint, flattenPolygon, samePoint, validVertex } from "../geometry/polygon.js";
 import { getSamplingPoints } from "../geometry/curve-sampling.js";
 import { polygonUnionArea } from "../geometry/polygon-union-area.js";
 
@@ -9,10 +9,6 @@ export const MAX_REVIEW_PAIRS = 2000;
 export const MAX_REPORTED_PAIRS = 200;
 export const MAX_PAIR_OUTLINE_POINTS = 512;
 export const MAX_PAIR_GEOMETRY_WORK = 2_000_000;
-
-const finitePoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
-const samePoint = (a, b) => a.x === b.x && a.y === b.y;
-const validVertex = point => finitePoint(point) && (!point.curveFrom || finitePoint(point.curveFrom));
 
 function redundant(a, b, c) {
   if (b.curveFrom || c.curveFrom) return false;

@@ -2,6 +2,7 @@ import { parseAnnotationDocument } from "./annotation-document.js";
 import { annotationImportProblem } from "./annotation-import-target.js";
 import { validateCatalogAnnotations } from "../model/class-catalog.js";
 import { inspectSource } from "../image/source-format.js";
+import { base64ByteLength } from "./image-base64.js";
 import { prepareSource, sourceFromBytes } from "../image/prepare-source.js";
 
 function validateCatalog(imported, getClassCatalog) {
@@ -12,8 +13,7 @@ function validateCatalog(imported, getClassCatalog) {
 
 export function readEmbeddedDocument(data, getClassCatalog = () => null) {
   const value = data.image_base64;
-  if (typeof value !== "string" || !value.length || value.length % 4 !== 0
-    || !/^[A-Za-z0-9+/]*={0,2}$/.test(value)) {
+  if (base64ByteLength(value) < 0) {
     throw new Error("image_base64 must contain raw Base64 image bytes without a data URL prefix.");
   }
   const binary = atob(value);
@@ -87,7 +87,7 @@ export function createEmbeddedImageImporter({
       const prepared = await prepareSource(source, imageProcessing);
       if (!unchanged()) return false;
       validateCatalog(imported, getClassCatalog);
-      return commitEmbeddedImage({ imported, file: prepared.originalFile, ...prepared }) !== false;
+      return commitEmbeddedImage({ imported, ...prepared }) !== false;
     } catch (error) {
       if (request !== activeRequest) return false;
       throw error;

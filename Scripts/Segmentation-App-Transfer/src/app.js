@@ -50,7 +50,7 @@ import { createAnalyticsController } from "./analytics/analytics-controller.js";
 import { normalizeCalibration } from "./analytics/analytics-data.js";
 import { createSessionStore } from "./session/session-store.js";
 import { createSessionAutosave } from "./session/session-autosave.js";
-import { captureSessionSnapshot, validateSessionSnapshot, applySessionSnapshot } from "./session/session-snapshot.js";
+import { captureSessionSnapshot, applySessionSnapshot } from "./session/session-snapshot.js";
 import { createProjectStore } from "./session/project-store.js";
 import { createProjectController } from "./session/project-controller.js";
 import { createProjectDrawer } from "./ui/project-drawer.js";
@@ -356,7 +356,6 @@ const imageCache = createImageCache({
   imageProcessing,
 });
 const {
-  ensure: ensureImageAnalysisCaches,
   getActiveAnalysis: getActiveImageAnalysis,
   getActiveImageSource,
 } = imageCache;
@@ -554,7 +553,6 @@ const appPresenter = createAppPresenter({
   interactionState,
   defaultSettings: DEFAULT_SETTINGS,
   normalizeSettings,
-  ensureImageAnalysisCaches,
   normalizeSelection: normalizeSelectedAnnotation,
   renderMetadata: renderImageMetadata,
   renderLoadStatus: renderImageLoadStatus,
@@ -1031,14 +1029,36 @@ const {
   syncCanvasCursor,
 } = viewController;
 
+function updateEditorLoadState(...args) {
+  setImageLoadState(...args);
+  labelPanelsController.refreshClassControls();
+  labelPanelsController.refreshInspectionControls();
+}
+
+// Install the source and its save identity together before any caller can notify autosave.
+function installPreparedImage(prepared, metadata = imageMetadata(prepared.originalFile, prepared.image)) {
+  imageCache.install(prepared);
+  Object.assign(imageState, {
+    revision: (imageState.revision || 0) + 1,
+    imageName: metadata.fileName,
+    imageSize: { width: prepared.image.width, height: prepared.image.height },
+    calibration: null,
+    imageFileSizeBytes: metadata.blob.size,
+    imageFileType: prepared.originalFile.type,
+    imageLastModified: metadata.lastModified,
+  });
+  sessionImage = { source: prepared.image, metadata };
+  emptyState.style.display = "none";
+  setImageLoadState("success", 100, "Image ready.");
+}
+
 const imageLoaderController = createImageLoader({
-  elements: { imageInput, emptyState },
-  imageState,
+  elements: { imageInput },
   annotationState,
   interactionState,
   labelColorAssignments: annotationCatalog.colorAssignments,
   imageProcessing,
-  imageCache,
+  installImage: installPreparedImage,
   commandRegistry,
   replaceCommand: COMMANDS.IMAGE_REPLACE,
   modal: {
@@ -1055,18 +1075,12 @@ const imageLoaderController = createImageLoader({
     clearVertexSelection,
   },
   render: {
-    metadata: renderImageMetadata,
-    onImageReady: (file) => {
+    onImageReady: () => {
       history.clear();
-      sessionImage = { source: imageState.image, metadata: imageMetadata(file, imageState.image) };
       sessionAutosave?.notifyChange();
     },
     onImageError: () => sessionAutosave?.flush(),
-    setLoadState: (...args) => {
-      setImageLoadState(...args);
-      labelPanelsController.refreshClassControls();
-      labelPanelsController.refreshInspectionControls();
-    },
+    setLoadState: updateEditorLoadState,
     timer: renderAnnotationTimer,
     resetTimer: resetAnnotationTimer,
     redraw,
@@ -1094,23 +1108,12 @@ function loadImage(file) {
 const embeddedImageImporter = createEmbeddedImageImporter({
   imageState, annotationState, interactionState, imageProcessing, getClassCatalog,
   loadAnnotationData: documentWorkflows.loadAnnotationData,
-  commitEmbeddedImage: ({ imported, file, ...preparedImage }) => {
+  commitEmbeddedImage: ({ imported, ...preparedImage }) => {
     // Install the image and its annotations synchronously so autosave sees a matching pair.
     sessionAutosave?.flush();
     imageLoaderController.cancelPending();
     resetAnnotationTimer();
-    imageCache.install(preparedImage);
-    Object.assign(imageState, {
-      revision: (imageState.revision || 0) + 1,
-      imageName: imported.imageName,
-      imageSize: imported.imageSize,
-      imageFileSizeBytes: file.size,
-      imageFileType: file.type,
-      imageLastModified: file.lastModified,
-    });
-    sessionImage = { source: imageState.image, metadata: imageMetadata(file, imageState.image) };
-    if (emptyState) emptyState.style.display = "none";
-    setImageLoadState("success", 100, "Image ready.");
+    installPreparedImage(preparedImage);
     const result = documentWorkflows.loadAnnotationData(null, { preparedDocument: imported });
     // Undo entries belong to the previously loaded original.
     history.clear();
@@ -1389,46 +1392,26 @@ const sessionState = {
   labelColorAssignments: annotationCatalog.colorAssignments,
 };
 
-function installSavedImage(prepared, metadata) {
-  imageCache.install(prepared);
-  Object.assign(imageState, {
-    revision: (imageState.revision || 0) + 1,
-    imageFileSizeBytes: metadata.blob.size,
-    imageFileType: prepared.originalFile.type,
-    imageLastModified: metadata.lastModified,
-  });
-  sessionImage = { source: imageState.image, metadata };
-  emptyState.style.display = "none";
-  setImageLoadState("success", 100, "Image ready.");
-}
-
-async function restoreSession(value) {
-  if (value?.schemaVersion !== 1 || !Number.isFinite(value.savedAt)) {
-    throw new Error("The saved session format is unsupported.");
-  }
-  const image = value.image;
-  if (image !== null && (!image || !(image.blob instanceof Blob) || image.blob.size === 0
-    || typeof image.id !== "string" || !image.id
-    || typeof image.fileName !== "string" || typeof image.fileType !== "string"
-    || !Number.isFinite(image.lastModified)
-    || !Number.isSafeInteger(image.width) || image.width <= 0
-    || !Number.isSafeInteger(image.height) || image.height <= 0)) {
-    throw new Error("The saved image metadata is invalid.");
-  }
-  let snapshot;
-  if (image) {
-    const prepared = await prepareProjectDocument({ session: value }, imageProcessing);
-    installSavedImage(prepared, image);
-    snapshot = prepared.snapshot;
-  } else snapshot = validateSessionSnapshot(value.snapshot);
+function presentRestoredSnapshot(snapshot) {
   applySessionSnapshot(snapshot, sessionState);
+  history.clear();
   resizeCanvasToImage();
   resetViewTransform();
-  history.clear();
   renderInvalidation.invalidateAll();
   toolController.syncToolStripUI();
   renderAnnotationTimer();
   redraw();
+}
+
+async function restoreSession(value) {
+  // The session store validates the wire metadata; decoding verifies the original pixel dimensions.
+  if (value.image) {
+    const prepared = await prepareProjectDocument({ session: value }, imageProcessing);
+    installPreparedImage(prepared, value.image);
+    presentRestoredSnapshot(prepared.snapshot);
+  } else {
+    presentRestoredSnapshot(value.snapshot);
+  }
 }
 
 function canSaveDocument() {
@@ -1525,17 +1508,9 @@ projectController = createProjectController({
     closeCanvasLabelEditor();
     closeCanvasContextMenu();
     resetAnnotationTimer();
-    installSavedImage(prepared, entry.session.image);
-    applySessionSnapshot(prepared.snapshot, sessionState);
-    history.clear();
+    installPreparedImage(prepared, entry.session.image);
     uiState.annotationClassFilter = null;
-    resizeCanvasToImage();
-    resetViewTransform();
-    renderInvalidation.invalidateAll();
-    toolController.syncToolStripUI();
-    renderImageMetadata();
-    renderAnnotationTimer();
-    redraw();
+    presentRestoredSnapshot(prepared.snapshot);
   },
   onBusy: value => {
     if (value) { projectImportGeneration += 1; embeddedImageImporter.cancelPending(); }

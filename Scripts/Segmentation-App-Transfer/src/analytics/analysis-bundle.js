@@ -1,11 +1,14 @@
+import { PNG_DATA_URL_PREFIX } from "../image/png-header.js";
+import { base64ByteLength } from "../io/image-base64.js";
+import { crc32 } from "../utils/crc32.js";
 import { measurementUnits, normalizeCalibration, resultsCsv } from "./analytics-data.js";
-
 import {
-  MAX_ARCHIVE_BYTES, crc32, sha256, validateBundleFileSize, validateBundleMetadata, validateBundlePng,
+  MAX_ARCHIVE_BYTES, sha256, validateBundleFileSize, validateBundleMetadata, validateBundlePng,
 } from "./analysis-bundle-format.js";
 
 const encoder = new TextEncoder();
 const ZIP32_LIMIT = 0xffffffff;
+
 /** Write a ZIP32 archive using the stored (uncompressed) method for every entry. */
 export function createStoredZip(entries, { allowFolders = false, maxBytes = ZIP32_LIMIT - 1 } = {}) {
   if (typeof allowFolders !== "boolean") throw new TypeError("Archive folder support must be true or false.");
@@ -98,15 +101,13 @@ export function createStoredZip(entries, { allowFolders = false, maxBytes = ZIP3
 }
 
 function maskBytes(source, size) {
-  if (typeof source !== "string" || !source.startsWith("data:image/png;base64,")) {
+  if (typeof source !== "string" || !source.startsWith(PNG_DATA_URL_PREFIX)) {
     throw new Error("The exact analyzed mask PNG is unavailable.");
   }
-  const encoded = source.slice("data:image/png;base64,".length);
-  if (!encoded || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-    throw new Error("The analyzed mask PNG has invalid base64 data.");
-  }
-  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
-  validateBundleFileSize("mask.png", encoded.length / 4 * 3 - padding);
+  const encoded = source.slice(PNG_DATA_URL_PREFIX.length);
+  const sizeBytes = base64ByteLength(encoded);
+  if (sizeBytes < 0) throw new Error("The analyzed mask PNG has invalid base64 data.");
+  validateBundleFileSize("mask.png", sizeBytes);
   const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
   validateBundlePng(bytes, "mask.png", size);
   return bytes;

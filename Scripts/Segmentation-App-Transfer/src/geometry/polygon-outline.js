@@ -1,5 +1,5 @@
 import { clamp } from "./math.js";
-import { clonePolygonPoint, flattenPolygon } from "./polygon.js";
+import { clonePolygonPoint, finitePoint, flattenPolygon, samePoint, validVertex } from "./polygon.js";
 import { getSamplingPoints } from "./curve-sampling.js";
 import { polygonUnionArea } from "./polygon-union-area.js";
 
@@ -20,9 +20,6 @@ export function fitPolygonForExport(points, imageSize) {
   });
 }
 
-const finitePoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
-const validVertex = point => finitePoint(point) && (!point.curveFrom || finitePoint(point.curveFrom));
-const samePoint = (first, second) => first.x === second.x && first.y === second.y;
 const cross = (a, b, c) => (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x);
 
 /** Return the mask's original-image contour. Exports clip nodes and controls before sampling. */

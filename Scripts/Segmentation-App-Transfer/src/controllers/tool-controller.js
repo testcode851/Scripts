@@ -48,14 +48,16 @@ export function createToolController(options) {
     buttons.vertexEdit?.classList.toggle("active", interactionState.vertexEditEnabled);
   }
 
-  function setTool(tool) {
+  function setTool(tool, { toggleCurrent = false } = {}) {
     const clearsFixedDraft = interactionState.currentPolygon.length > 0
       || Boolean(interactionState.currentCurveControl);
     const endsGeometryEdit = interactionState.isDrawing
       && Boolean(interactionState.activeVertex || interactionState.activeAnnotationDrag);
     closeCanvasLabelEditor();
     closeCanvasContextMenu();
-    interactionState.tool = tool || null;
+    const toggledOff = toggleCurrent && !interactionState.vertexEditEnabled && tool === interactionState.tool;
+    interactionState.tool = toggledOff ? null : tool || null;
+    interactionState.vertexEditEnabled = false;
     interactionReset.clearShapeDrafts();
     interactionReset.stopDrawing();
     interactionReset.clearGeometryInteraction();
@@ -92,21 +94,7 @@ export function createToolController(options) {
   }
 
   function selectDrawingTool(requestedTool) {
-    if (!interactionState.vertexEditEnabled && interactionState.tool === requestedTool) {
-      setTool(null);
-      return;
-    }
-    const endsGeometryEdit = interactionState.vertexEditEnabled && interactionState.isDrawing
-      && Boolean(interactionState.activeVertex || interactionState.activeAnnotationDrag);
-    const clearsFixedDraft = interactionState.currentPolygon.length > 0
-      || Boolean(interactionState.currentCurveControl);
-    if (interactionState.vertexEditEnabled) {
-      interactionState.vertexEditEnabled = false;
-      interactionReset.clearGeometryInteraction();
-      clearVertexSelection();
-    }
-    setTool(requestedTool);
-    if (endsGeometryEdit && !clearsFixedDraft) onDocumentChange();
+    setTool(requestedTool, { toggleCurrent: true });
   }
 
   function toggleVertexEdit() {

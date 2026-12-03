@@ -1,3 +1,5 @@
+import { createListenerLifecycle } from "../utils/listener-lifecycle.js";
+
 export function createLocalProjectDialog({
   documentRoot = document,
   onCreate = async () => {},
@@ -9,18 +11,12 @@ export function createLocalProjectDialog({
     "NewName", "Location", "BrowseLocation", "Destination", "CreateForm", "Create",
     "Open", "Cancel", "Error", "Status"];
   const elements = Object.fromEntries(ids.map(id => [id, documentRoot.getElementById(`localProject${id}`)]));
-  const listeners = [];
+  const { listen, clear: clearListeners } = createListenerLifecycle();
   let working = false;
   let externalBusy = false;
   let disposed = false;
   let generation = 0;
   let previousFocus = null;
-
-  function listen(element, type, handler) {
-    if (!element) return;
-    element.addEventListener(type, handler);
-    listeners.push(() => element.removeEventListener(type, handler));
-  }
 
   function error(message = "") {
     if (!elements.Error) return;
@@ -159,7 +155,7 @@ export function createLocalProjectDialog({
     dispose() {
       disposed = true;
       generation++;
-      for (const remove of listeners) remove();
+      clearListeners();
       if (elements.Dialog?.open) elements.Dialog.close();
     },
   };

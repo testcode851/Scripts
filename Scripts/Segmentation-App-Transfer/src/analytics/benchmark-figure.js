@@ -1,24 +1,19 @@
-const PNG_PREFIX = "data:image/png;base64,";
-const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
+import { PNG_DATA_URL_PREFIX, readPngHeader } from "../image/png-header.js";
+import { base64ByteLength } from "../io/image-base64.js";
 
 function originalPng(source) {
-  if (typeof source !== "string" || !source.startsWith(PNG_PREFIX)) {
+  if (typeof source !== "string" || !source.startsWith(PNG_DATA_URL_PREFIX)) {
     throw new Error("The benchmark did not return a PNG figure.");
   }
-  const encoded = source.slice(PNG_PREFIX.length);
-  if (!encoded || encoded.length > 128 * 1024 * 1024 || encoded.length % 4 !== 0 ||
-      !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
+  const encoded = source.slice(PNG_DATA_URL_PREFIX.length);
+  if (encoded.length > 128 * 1024 * 1024 || base64ByteLength(encoded) < 0) {
     throw new Error("The benchmark returned an invalid PNG figure.");
   }
   const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-  if (bytes.length < 33 || !PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    throw new Error("The benchmark returned an invalid PNG figure.");
-  }
-  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  const width = header.getUint32(16);
-  const height = header.getUint32(20);
-  if (header.getUint32(8) !== 13 || header.getUint32(12) !== 0x49484452 ||
-      width === 0 || height === 0 || width > 20_000 || height > 20_000 ||
+  const header = readPngHeader(bytes);
+  if (!header) throw new Error("The benchmark returned an invalid PNG figure.");
+  const { width, height } = header;
+  if (width === 0 || height === 0 || width > 20_000 || height > 20_000 ||
       width * height > 40_000_000) {
     throw new Error("The benchmark returned an invalid PNG figure size.");
   }

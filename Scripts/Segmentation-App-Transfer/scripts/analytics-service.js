@@ -1,3 +1,5 @@
+import { PNG_DATA_URL_PREFIX, readPngHeader } from "../src/image/png-header.js";
+import { base64ByteLength } from "../src/io/image-base64.js";
 import { spawn } from "node:child_process";
 import { access } from "node:fs/promises";
 import path from "node:path";
@@ -5,10 +7,10 @@ import path from "node:path";
 const MAX_REQUEST_BYTES = 20 * 1024 * 1024;
 const MAX_RENDER_REQUEST_BYTES = 160 * 1024 * 1024;
 const MAX_OUTPUT_BYTES = 32 * 1024 * 1024;
-const MAX_PNG_BYTES = 12 * 1024 * 1024;
 const MAX_PIXELS = 25_000_000;
 const MAX_DIMENSION = 12_000;
-const PNG_PREFIX = "data:image/png;base64,";
+const MASK_INPUT = { label: "The PNG mask", limitMiB: 12, invalidCode: "INVALID_MASK", sizeCode: "MASK_TOO_LARGE" };
+const FIGURE_INPUT = { label: "The original PNG", limitMiB: 100, invalidCode: "INVALID_IMAGE", sizeCode: "IMAGE_TOO_LARGE" };
 
 export class AnalyticsError extends Error {
   constructor(status, code, message) {
@@ -37,6 +39,23 @@ export async function findAnalyticsPython(root, environment = process.env) {
     "Create the benchmark Python environment, or set ANALYTICS_PYTHON to its Python executable.");
 }
 
+function validatePngInput(source, width, height, { label, limitMiB, invalidCode, sizeCode }) {
+  if (typeof source !== "string" || !source.startsWith(PNG_DATA_URL_PREFIX)) {
+    throw new AnalyticsError(400, invalidCode, `${label} must be a base64 PNG data URL.`);
+  }
+  const encoded = source.slice(PNG_DATA_URL_PREFIX.length);
+  const size = base64ByteLength(encoded);
+  if (size < 0) throw new AnalyticsError(400, invalidCode, `${label} contains invalid base64 data.`);
+  if (size > limitMiB * 1024 * 1024) {
+    throw new AnalyticsError(413, sizeCode, `${label} must be at most ${limitMiB} MiB.`);
+  }
+  // Only the first 33 decoded bytes are needed here. The adapter decodes the complete raster.
+  const header = readPngHeader(Buffer.from(encoded.slice(0, 44), "base64"));
+  if (!header || header.width !== width || header.height !== height) {
+    throw new AnalyticsError(400, invalidCode, `${label} header and dimensions must match the analysis request.`);
+  }
+}
+
 export function validateRequest(payload) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     throw new AnalyticsError(400, "INVALID_REQUEST", "The analysis request must be a JSON object.");
@@ -49,45 +68,14 @@ export function validateRequest(payload) {
     throw new AnalyticsError(400, "INVALID_REQUEST",
       "Supply an image ID and valid mask dimensions (at most 25 million pixels).");
   }
-  if (typeof maskPng !== "string" || !maskPng.startsWith(PNG_PREFIX)) {
-    throw new AnalyticsError(400, "INVALID_MASK", "mask_png must be a base64 PNG data URL.");
-  }
-  const encoded = maskPng.slice(PNG_PREFIX.length);
-  if (!encoded.length || encoded.length % 4 !== 0
-      || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-    throw new AnalyticsError(400, "INVALID_MASK", "The mask contains invalid base64 data.");
-  }
-  const png = Buffer.from(encoded, "base64");
-  if (png.length > MAX_PNG_BYTES) {
-    throw new AnalyticsError(413, "MASK_TOO_LARGE", "The PNG mask must be at most 12 MiB.");
-  }
-  if (png.length < 33 || !png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-      || png.toString("ascii", 12, 16) !== "IHDR"
-      || png.readUInt32BE(16) !== width || png.readUInt32BE(20) !== height) {
-    throw new AnalyticsError(400, "INVALID_MASK", "PNG dimensions must match the analysis request.");
-  }
+  validatePngInput(maskPng, width, height, MASK_INPUT);
   return { image_id: imageId, width, height, mask_png: maskPng };
 }
 
 export function validateFigureRequest(payload) {
   const base = validateRequest(payload);
   const source = payload.raw_png;
-  if (typeof source !== "string" || !source.startsWith(PNG_PREFIX)) {
-    throw new AnalyticsError(400, "INVALID_IMAGE", "The original image must be a PNG data URL.");
-  }
-  const encoded = source.slice(PNG_PREFIX.length);
-  if (!encoded.length || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
-    throw new AnalyticsError(400, "INVALID_IMAGE", "The original image contains invalid base64 data.");
-  }
-  const png = Buffer.from(encoded, "base64");
-  if (png.length > 100 * 1024 * 1024) {
-    throw new AnalyticsError(413, "IMAGE_TOO_LARGE", "The original PNG must be at most 100 MiB.");
-  }
-  if (png.length < 33 || !png.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]))
-      || png.toString("ascii", 12, 16) !== "IHDR"
-      || png.readUInt32BE(16) !== base.width || png.readUInt32BE(20) !== base.height) {
-    throw new AnalyticsError(400, "INVALID_IMAGE", "The original image dimensions must match the analysis.");
-  }
+  validatePngInput(source, base.width, base.height, FIGURE_INPUT);
   const { result, resolution_um_per_px: resolution } = payload;
   if (!Number.isFinite(resolution) || resolution <= 0 || !result || result.schema_version !== 1
       || result.unit !== "px" || result.image_id !== base.image_id
@@ -232,7 +220,7 @@ export function runAdapter({ root, pythonPath, payload, signal, timeoutMs = 180_
       } else if (code !== 0 || result.schema_version !== 1 || (payload.operation === "render"
         ? (result.resolution_um_per_px !== payload.resolution_um_per_px
           || (result.figure_png === null ? result.reason !== "no_measurements"
-            : typeof result.figure_png !== "string" || !result.figure_png.startsWith(PNG_PREFIX)))
+            : typeof result.figure_png !== "string" || !result.figure_png.startsWith(PNG_DATA_URL_PREFIX)))
         : result.unit !== "px" || !Array.isArray(result.per_strand) || !result.summary)) {
         finish(new AnalyticsError(502, "INVALID_RESULT", "Python returned an incomplete analysis result."));
       } else finish(null, result);

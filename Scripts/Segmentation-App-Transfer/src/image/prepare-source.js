@@ -36,14 +36,8 @@ export async function prepareSource(source, imageProcessing, { analyze = true, I
     throw new Error("The decoded image dimensions do not match its header.");
   }
   const prepared = { image, native, originalFile };
-  if (!analyze) return prepared;
-  if (native) {
+  if (analyze && native) {
     prepared.originalAnalysis = imageProcessing.buildNativeAnalysis(native);
-  } else {
-    prepared.equalizedImage = imageProcessing.buildHistogramEqualizedCanvas(image);
-    prepared.originalAnalysis = imageProcessing.buildImageAnalysisData(image);
-    prepared.equalizedAnalysis = prepared.equalizedImage
-      ? imageProcessing.buildImageAnalysisData(prepared.equalizedImage) : null;
   }
   return prepared;
 }

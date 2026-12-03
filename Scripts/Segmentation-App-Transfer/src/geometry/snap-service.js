@@ -131,7 +131,7 @@ export function createSnapService({
       if (settingsState.snapToBorder) {
         snappedPoint = applyBorderSnap(snappedPoint);
       }
-      const analysis = getActiveImageAnalysis();
+      const analysis = (settingsState.snapToEdge || settingsState.snapToExtrema) ? getActiveImageAnalysis() : null;
       if (analysis && settingsState.snapToEdge) {
         snappedPoint = applyEdgeSnap(snappedPoint, analysis);
       }

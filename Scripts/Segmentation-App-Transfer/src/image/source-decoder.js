@@ -218,7 +218,17 @@ async function decodePng(bytes, info) {
   return { width, height, samples, ...(rgb && { rgb }), ...(alpha && { alpha }) };
 }
 
-/** Native brightness and optional color/alpha planes on the original image grid. */
+/**
+ * Decoded, orientation-corrected 16-bit pixels in row-major image coordinates.
+ * @typedef {object} NativeRaster
+ * @property {number} width
+ * @property {number} height
+ * @property {Uint16Array} samples Original brightness for grayscale, RGB luminance for color.
+ * @property {Uint16Array} [rgb] Interleaved red, green, blue samples for color PNGs.
+ * @property {Uint16Array} [alpha] One opacity per pixel (0 transparent, 65535 opaque).
+ */
+
+/** @returns {Promise<NativeRaster|null>} */
 export async function decodeNativeSamples(bytes, info = inspectSource(bytes)) {
   if (info.bitDepth !== 16) return null;
   return info.format === "tiff" ? decodeTiff(bytes, info) : decodePng(bytes, info);

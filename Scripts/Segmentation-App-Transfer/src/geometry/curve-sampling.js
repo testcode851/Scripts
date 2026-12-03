@@ -1,9 +1,12 @@
-import { clonePolygonPoint, getQuadraticPoint } from "./polygon.js";
+import { clonePolygonPoint, finitePoint, getQuadraticPoint, samePoint } from "./polygon.js";
 import { round } from "./math.js";
 
 const copyPoint = ({ x, y }) => ({ x, y });
-const samePoint = (left, right) => left?.x === right?.x && left?.y === right?.y;
-const finitePoint = point => point && Number.isFinite(point.x) && Number.isFinite(point.y);
+
+function sameOptionalPoint(first, second) {
+  if (first == null || second == null) return first == null && second == null;
+  return samePoint(first, second);
+}
 
 export function cloneCurveSampling(records) {
   return records.map(record => ({
@@ -21,8 +24,8 @@ function getRun(record, points, allowRounded = false) {
   const startIndex = (record.endIndex - segmentCount + points.length) % points.length;
   // Insertions on the closing edge are appended, so a run can wrap only at its endpoint.
   if (startIndex + segmentCount > points.length) return null;
-  const matches = (actual, expected) => samePoint(actual, expected) || (allowRounded &&
-    finitePoint(expected) && samePoint(actual, { x: round(expected.x), y: round(expected.y) }));
+  const matches = (actual, expected) => sameOptionalPoint(actual, expected) || (allowRounded &&
+    finitePoint(actual) && finitePoint(expected) && samePoint(actual, { x: round(expected.x), y: round(expected.y) }));
   for (let offset = 0; offset <= segmentCount; offset += 1) {
     const actual = points[(startIndex + offset) % points.length];
     const expected = record.nodes[offset];

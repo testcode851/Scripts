@@ -10,7 +10,6 @@ export function createAppPresenter(options) {
     interactionState,
     defaultSettings,
     normalizeSettings,
-    ensureImageAnalysisCaches,
     normalizeSelection,
     renderMetadata,
     renderLoadStatus,
@@ -113,7 +112,6 @@ export function createAppPresenter(options) {
     Object.keys(defaultSettings).forEach((key) => {
       settingsState[key] = normalized[key];
     });
-    ensureImageAnalysisCaches();
     syncControlValues();
     if (controls.snapPresetSelect && options.presetId) {
       controls.snapPresetSelect.value = options.presetId;

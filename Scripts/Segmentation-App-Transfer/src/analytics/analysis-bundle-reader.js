@@ -1,6 +1,7 @@
+import { crc32 } from "../utils/crc32.js";
 import { resultsCsv } from "./analytics-data.js";
 import {
-  BUNDLE_FILES, HASHED_FILES, MAX_ARCHIVE_BYTES, crc32, invalidBundle, sha256, validateBundleFileSize,
+  BUNDLE_FILES, HASHED_FILES, MAX_ARCHIVE_BYTES, invalidBundle, sha256, validateBundleFileSize,
   validateBundleMetadata, validateBundlePng,
 } from "./analysis-bundle-format.js";
 

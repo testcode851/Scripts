@@ -2,6 +2,18 @@ import { round } from "./math.js";
 
 export const DEFAULT_CURVE_SEGMENT_SAMPLES = 20;
 
+export function finitePoint(point) {
+  return point != null && Number.isFinite(point.x) && Number.isFinite(point.y);
+}
+
+export function validVertex(point) {
+  return finitePoint(point) && (!point.curveFrom || finitePoint(point.curveFrom));
+}
+
+export function samePoint(first, second) {
+  return first.x === second.x && first.y === second.y;
+}
+
 export function canClosePolygon(points, cursor, scalePoint, radiusPx) {
   if (!cursor || points.length < 3) return false;
   const first = scalePoint(points[0]);

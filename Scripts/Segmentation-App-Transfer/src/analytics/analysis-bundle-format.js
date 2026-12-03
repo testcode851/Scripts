@@ -1,3 +1,5 @@
+import { readPngHeader } from "../image/png-header.js";
+import { crc32 } from "../utils/crc32.js";
 import { measurementUnits, normalizeCalibration } from "./analytics-data.js";
 
 const MiB = 1024 * 1024;
@@ -11,11 +13,6 @@ export const BUNDLE_FILES = Object.freeze({
 export const HASHED_FILES = Object.keys(BUNDLE_FILES).filter(name => name !== "analysis.json");
 const encoder = new TextEncoder();
 
-const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit += 1) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
-  return value >>> 0;
-});
 const isObject = (value) => value !== null && typeof value === "object" && !Array.isArray(value);
 const isText = (value, maximum = 4096) => typeof value === "string" && value.length > 0 && value.length <= maximum;
 const isCount = (value, maximum = Number.MAX_SAFE_INTEGER) => Number.isSafeInteger(value) && value >= 0 && value <= maximum;
@@ -24,12 +21,6 @@ const isHash = (value) => typeof value === "string" && /^[0-9a-f]{64}$/.test(val
 
 export function invalidBundle(message) {
   throw new Error(`Invalid analysis bundle: ${message}`);
-}
-
-export function crc32(bytes) {
-  let crc = 0xffffffff;
-  for (const byte of bytes) crc = (crc >>> 8) ^ crcTable[(crc ^ byte) & 255];
-  return (crc ^ 0xffffffff) >>> 0;
 }
 
 function sameValue(a, b) {
@@ -44,12 +35,10 @@ function sameValue(a, b) {
 }
 
 export function validateBundlePng(bytes, name, expectedSize = null) {
-  const signature = [137, 80, 78, 71, 13, 10, 26, 10];
-  if (bytes.length < 45 || !signature.every((value, index) => bytes[index] === value)) invalidBundle(`${name} is not a PNG image.`);
+  const header = readPngHeader(bytes);
+  if (!header) invalidBundle(`${name} has an invalid PNG header.`);
+  const { width, height } = header;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452) invalidBundle(`${name} has an invalid PNG header.`);
-  const width = view.getUint32(16);
-  const height = view.getUint32(20);
   const dimensionLimit = expectedSize ? 12000 : 20000;
   const pixelLimit = expectedSize ? 25_000_000 : 40_000_000;
   if (!width || !height || width > dimensionLimit || height > dimensionLimit || width * height > pixelLimit) {
@@ -65,7 +54,7 @@ export function validateBundlePng(bytes, name, expectedSize = null) {
     const length = view.getUint32(offset);
     const type = view.getUint32(offset + 4);
     if (length > bytes.length - offset - 12) invalidBundle(`${name} has an invalid PNG chunk.`);
-    if (crc32(bytes.subarray(offset + 4, offset + 8 + length)) !== view.getUint32(offset + 8 + length)) {
+    if (crc32(bytes, offset + 4, offset + 8 + length) !== view.getUint32(offset + 8 + length)) {
       invalidBundle(`${name} has a damaged PNG checksum.`);
     }
     if ([0x6163544c, 0x6663544c, 0x66644154].includes(type)) {

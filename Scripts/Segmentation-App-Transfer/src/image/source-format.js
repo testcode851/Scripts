@@ -1,17 +1,7 @@
+import { hasPngSignature, readPngHeader } from "./png-header.js";
+import { crc32 } from "../utils/crc32.js";
 import { inspectBmp } from "./bmp-format.js";
 import { inspectTiff } from "./tiff-format.js";
-
-const pngSignature = [137, 80, 78, 71, 13, 10, 26, 10];
-const crcTable = Uint32Array.from({ length: 256 }, (_, value) => {
-  for (let bit = 0; bit < 8; bit += 1) value = value & 1 ? 0xedb88320 ^ (value >>> 1) : value >>> 1;
-  return value >>> 0;
-});
-
-function pngCrc(bytes, start, end) {
-  let crc = 0xffffffff;
-  for (let pos = start; pos < end; pos += 1) crc = (crc >>> 8) ^ crcTable[(crc ^ bytes[pos]) & 255];
-  return (crc ^ 0xffffffff) >>> 0;
-}
 
 // A PNG eXIf chunk starts at a classic TIFF header. Only the main directory
 // describes this raster; a thumbnail can carry a different orientation.
@@ -36,12 +26,10 @@ function pngOrientation(bytes) {
 }
 
 function inspectPng(bytes) {
+  const header = readPngHeader(bytes);
+  if (!header) throw new Error("The PNG image header is invalid.");
+  const { width, height } = header;
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (bytes.length < 33 || view.getUint32(8) !== 13 || view.getUint32(12) !== 0x49484452) {
-    throw new Error("The PNG image header is invalid.");
-  }
-  const width = view.getUint32(16);
-  const height = view.getUint32(20);
   const bitDepth = bytes[24];
   const colorType = bytes[25];
   const interlaced = bytes[28];
@@ -70,7 +58,7 @@ function inspectPng(bytes) {
     const data = pos + 8;
     const end = data + length;
     if (!/^[A-Za-z]{4}$/.test(type) || (type === "IHDR" && pos !== 8)) throw new Error("The PNG image contains an invalid chunk header.");
-    if (pngCrc(bytes, pos + 4, end) !== view.getUint32(end)) throw new Error("The PNG image contains a corrupted chunk (checksum mismatch).");
+    if (crc32(bytes, pos + 4, end) !== view.getUint32(end)) throw new Error("The PNG image contains a corrupted chunk (checksum mismatch).");
     if (["gAMA", "cHRM", "iCCP", "sRGB", "cICP"].includes(type)) hasColorProfile = true;
     // Match Chromium's handling of orientation by using only eXIf before the first IDAT.
     if (type === "eXIf" && !idat.length) {
@@ -103,7 +91,7 @@ function inspectPng(bytes) {
 
 /** Inspect the encoded bytes, independent of the filename or browser MIME guess. */
 export function inspectSource(bytes) {
-  if (pngSignature.every((value, i) => value === bytes[i])) return inspectPng(bytes);
+  if (hasPngSignature(bytes)) return inspectPng(bytes);
   if ((bytes[0] === 73 && bytes[1] === 73) || (bytes[0] === 77 && bytes[1] === 77)) return inspectTiff(bytes);
   if (bytes[0] === 0x42 && bytes[1] === 0x4d) return inspectBmp(bytes);
   throw new Error("Choose a PNG, an uncompressed 8-bit or 24-bit BMP, or a single-page unsigned 16-bit grayscale TIFF.");

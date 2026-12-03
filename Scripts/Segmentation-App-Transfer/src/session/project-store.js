@@ -1,58 +1,26 @@
 import { localProjectClient } from "./local-project-client.js";
-import { validateSessionSnapshot } from "./session-snapshot.js";
+import { isImageDigest, isStorageId, validateBatchMetadata, validateDocumentMetadata,
+  validateSavedRevision, validateThumbnail } from "./project-schema.js";
 
-
-
-
-
-const STATUSES = new Set(["not-started", "in-progress", "complete"]);
-
-function storageError(name, message) {
-  return Object.assign(new Error(message), { name });
+function storageError(name, message, options) {
+  return Object.assign(new Error(message, options), { name });
 }
 
-const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const validId = value => typeof value === "string" && value.trim().length > 0;
-const validSize = value => isObject(value) && Number.isFinite(value.width) && value.width > 0
-  && Number.isFinite(value.height) && value.height > 0;
-
-function validateProject(value) {
-  if (!isObject(value) || value.version !== 1 || !validId(value.id) || !validId(value.name)
-    || !Array.isArray(value.items)) throw new TypeError("The project identity, name and image list are required.");
-  const ids = new Set();
-  for (const item of value.items) {
-    if (!isObject(item) || !validId(item.id) || !validId(item.name) || ids.has(item.id)
-      || !STATUSES.has(item.status) || !Number.isSafeInteger(item.annotationCount) || item.annotationCount < 0
-      || (Object.hasOwn(item, "thumbnailUrl") && (typeof item.thumbnailUrl !== "string" || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(item.thumbnailUrl)))) {
-      throw new TypeError("Project images need unique identities, names, valid statuses and annotation counts.");
-    }
-    ids.add(item.id);
-  }
-  if (value.activeId !== null && !ids.has(value.activeId)) {
-    throw new TypeError("The active project image must be in the image list.");
-  }
-  return value;
+function dataError(cause) {
+  return storageError("ProjectStorageDataError", `The saved project is invalid: ${cause.message}`, { cause });
 }
 
-function validateDocument(value, requireBlob = true) {
-  if (!isObject(value) || !validId(value.id) || !isObject(value.session)
-    || value.session.schemaVersion !== 1 || !Number.isFinite(value.session.savedAt) || value.session.savedAt < 0
-    || !validSize(value.displaySize)) {
-    throw new TypeError("A project document needs an identity, saved session and display dimensions.");
+function prepareDocument(document, { requireBlob = false } = {}) {
+  const original = document?.session?.image;
+  const { blob, ...image } = original || {};
+  const hasBlob = original != null && Object.hasOwn(original, "blob");
+  if ((requireBlob || hasBlob) && (!(blob instanceof Blob) || !blob.size)) {
+    throw new TypeError("A project image needs a nonempty original file.");
   }
-  const { image, snapshot } = value.session;
-  if (!validSize(image) || !validId(image.id) || !validId(image.fileName)
-    || !Number.isSafeInteger(image.width) || !Number.isSafeInteger(image.height)
-    || (requireBlob && (!(image.blob instanceof Blob) || image.blob.size === 0))) {
-    throw new TypeError("A project document needs a valid image identity, dimensions and Blob.");
-  }
-  // The caller keeps the full-precision snapshot after validation.
-  validateSessionSnapshot(snapshot, image);
-  return value;
-}
-
-function dataError(error) {
-  return storageError("ProjectStorageDataError", `The saved project is invalid: ${error.message}`);
+  const metadata = { ...document, session: { ...document?.session, image } };
+  validateDocumentMetadata(metadata, { requireDigest: !hasBlob });
+  // Later edits belong to a new checkpoint while this original is being verified.
+  return { metadata: structuredClone(metadata), blob, digest: hasBlob ? null : metadata.imageDigest };
 }
 
 /** Loads the batch manifest separately from each image's document and original file. */
@@ -62,9 +30,8 @@ export function createProjectStore({ client = localProjectClient } = {}) {
     if (closed) throw storageError("ProjectStorageClosedError", "Project storage is closed.");
   }
   function validateHead(head) {
-    if (!head || !Number.isSafeInteger(head.revision) || head.revision < 0
-      || (head.value !== null && head.revision < 1)) throw new TypeError("The project revision is invalid.");
-    if (head.value !== null) validateProject(head.value);
+    validateSavedRevision(head);
+    if (head.value !== null) validateBatchMetadata(head.value);
     return head;
   }
   async function read() {
@@ -74,25 +41,25 @@ export function createProjectStore({ client = localProjectClient } = {}) {
   }
   async function readDocument(id) {
     checkOpen();
-    if (!validId(id)) throw new TypeError("A project document identity is required.");
+    if (!isStorageId(id)) throw new TypeError("A project document identity is required.");
     const record = await client.json(`documents/${encodeURIComponent(id)}`);
     try {
-      validateDocument(record, false);
-      if (record.id !== id || !/^[a-f0-9]{64}$/.test(record.imageDigest)) throw new Error("The requested image document is invalid.");
-      const blob = await client.readImage(record.session.image, record.imageDigest);
-      const { imageDigest, ...value } = record;
-      return { ...value, session: { ...value.session, image: { ...value.session.image, blob } } };
+      validateDocumentMetadata(record);
+      if (record.id !== id) throw new Error("The requested image document is invalid.");
     } catch (error) { throw dataError(error); }
+    const { imageDigest, ...value } = record;
+    const blob = await client.readImage(value.session.image, imageDigest);
+    return { ...value, session: { ...value.session, image: { ...value.session.image, blob } } };
   }
   async function stageDocument(document) {
     checkOpen();
-    validateDocument(document);
-    const { blob, ...image } = document.session.image;
+    if (document?.thumbnailUrl) validateThumbnail(document.thumbnailUrl);
+    const { metadata, blob } = prepareDocument(document, { requireBlob: true });
     // Returning only metadata lets the importer release the original after upload.
-    const metadata = structuredClone({ ...document, session: { ...document.session, image } });
     const digest = await client.digest(blob);
+    if (!isImageDigest(digest)) throw new TypeError("Invalid original-image fingerprint.");
     checkOpen();
-    await client.uploadImage({ ...image, blob }, digest);
+    await client.uploadImage({ ...metadata.session.image, blob }, digest);
     metadata.imageDigest = digest;
     return metadata;
   }
@@ -100,14 +67,12 @@ export function createProjectStore({ client = localProjectClient } = {}) {
     checkOpen();
     if (!Number.isSafeInteger(expectedRevision) || expectedRevision < 0) throw new TypeError("An expected project revision is required.");
     if (!Number.isSafeInteger(expectedRevision + 1)) throw new RangeError("The project revision is too large.");
-    validateProject(project);
+    validateBatchMetadata(project);
     if (!Array.isArray(documents)) throw new TypeError("Project documents must be an array.");
     const ids = new Set();
     const items = new Map(project.items.map(item => [item.id, item]));
-    for (const document of documents) {
-      const staged = !Object.hasOwn(document?.session?.image || {}, "blob")
-        && /^[a-f0-9]{64}$/.test(document?.imageDigest);
-      validateDocument(document, !staged);
+    const prepared = documents.map(document => prepareDocument(document));
+    for (const { metadata: document } of prepared) {
       if (ids.has(document.id) || !items.has(document.id)) throw new TypeError("Saved documents must appear exactly once in the project image list.");
       if (document.session.snapshot.annotations.length !== items.get(document.id).annotationCount) {
         throw new TypeError("The project annotation count does not match its image document.");
@@ -116,11 +81,6 @@ export function createProjectStore({ client = localProjectClient } = {}) {
     }
     // Copy the checkpoint before yielding so later edits belong to the next save.
     const value = structuredClone(project);
-    const prepared = documents.map(document => {
-      const { blob, ...image } = document.session.image;
-      return { blob, digest: blob ? null : document.imageDigest,
-        metadata: structuredClone({ ...document, session: { ...document.session, image } }) };
-    });
     const identities = new Map();
     for (let index = 0; index < prepared.length; index += 1) {
       const item = prepared[index];
@@ -133,6 +93,7 @@ export function createProjectStore({ client = localProjectClient } = {}) {
         error.name = cause.name || "Error";
         throw error;
       }
+      if (!isImageDigest(item.digest)) throw new TypeError("Invalid original-image fingerprint.");
       const image = item.metadata.session.image;
       const signature = `${item.digest}:${image.width}:${image.height}`;
       if (identities.has(image.id) && identities.get(image.id) !== signature) {

@@ -46,9 +46,10 @@ function exportAnnotations(snapshot, colorPalette) {
   });
 }
 
-function prepareExport({
+/** Capture the document data once so the ZIP matches the warnings shown for confirmation. */
+export function prepareProjectExport({
   project = {}, documents, format = "llnl", includeImages = true, includeJson = true,
-  includeMasks = true, colorPalette = [], getClassCatalog,
+  includeMasks = true, colorPalette = [], getClassCatalog, maskRenderer,
 }) {
   if (!["llnl", "coco"].includes(format)) throw new Error("Choose LLNL or COCO for the batch export.");
   if (![includeImages, includeJson, includeMasks].every(value => typeof value === "boolean")) {
@@ -126,15 +127,16 @@ function prepareExport({
     incompleteQualityCheckCount: prepared.filter(item => item.quality.pairSummary?.truncated).length,
     documents: prepared.map(({ id, imageName, quality, omittedEllipses }) => ({ id, imageName, quality, omittedEllipses })),
   };
-  return {
+  const batch = {
     prepared, inspection,
     project: { id: typeof project.id === "string" ? project.id : null, name: typeof project.name === "string" ? project.name : "Image batch" },
     format, includeImages, includeJson, includeMasks,
   };
+  return { inspection, build: () => writeProjectExport(batch, maskRenderer) };
 }
 
 export function inspectProjectExport(options) {
-  return prepareExport(options).inspection;
+  return prepareProjectExport(options).inspection;
 }
 
 function verifyPng(bytes, size, name) {
@@ -161,9 +163,10 @@ function maskBytes(canvas, size) {
 }
 
 export async function buildProjectExport(options) {
-  // Capture the annotation data before yielding to read the original files.
-  const batch = prepareExport(options);
-  const { maskRenderer } = options;
+  return prepareProjectExport(options).build();
+}
+
+async function writeProjectExport(batch, maskRenderer) {
   if (batch.includeMasks && typeof maskRenderer?.render !== "function") {
     throw new Error("Mask rendering is not available in this browser.");
   }
@@ -181,8 +184,8 @@ export async function buildProjectExport(options) {
     }
     if (batch.includeImages) entries.push({ name: item.files.image, data: bytes });
     if (batch.includeJson) {
-      item.payload.image_base64 = rawBase64(bytes);
-      entries.push({ name: item.files.annotations, data: encoder.encode(JSON.stringify(item.payload, null, 2)) });
+      const payload = { ...item.payload, image_base64: rawBase64(bytes) };
+      entries.push({ name: item.files.annotations, data: encoder.encode(JSON.stringify(payload, null, 2)) });
     }
     if (batch.includeMasks) {
       const canvas = maskRenderer.render({

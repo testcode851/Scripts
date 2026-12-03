@@ -57,7 +57,7 @@ import { createProjectDrawer } from "./ui/project-drawer.js";
 import { createLocalProjectClient, localProjectClient } from "./session/local-project-client.js";
 import { createLocalProjectDialog } from "./ui/local-project-dialog.js";
 import { prepareProjectFile, prepareProjectEntry, prepareProjectDocument, projectThumbnail, imageMetadata } from "./io/project-images.js";
-import { buildProjectExport, inspectProjectExport } from "./io/project-export.js";
+import { prepareProjectExport } from "./io/project-export.js";
 
 const {
   canvas,
@@ -1563,18 +1563,19 @@ projectController = createProjectController({
     }
   },
   exportDocuments: async options => {
-    const exportOptions = { ...options, colorPalette: LABEL_COLOR_PALETTE, maskRenderer,
+    const statuses = new Map(options.project.items.map(item => [item.id, item.status]));
+    const batch = prepareProjectExport({ ...options, colorPalette: LABEL_COLOR_PALETTE, maskRenderer,
       project: { ...options.project, classCatalog: options.includeJson && options.format === "coco" ? getClassCatalog() : null },
-      documents: options.documents.map(entry => ({ ...entry,
-        status: options.project.items.find(item => item.id === entry.id)?.status })) };
-    const inspection = inspectProjectExport(exportOptions);
+      documents: options.documents.map(entry => ({ ...entry, status: statuses.get(entry.id) })),
+    });
+    const { inspection } = batch;
     if (inspection.warningCount || inspection.omittedEllipseCount || inspection.incompleteQualityCheckCount) {
       const details = [inspection.warningCount ? `${inspection.warningCount} annotation quality warning(s).` : "",
         inspection.incompleteQualityCheckCount ? "Some overlap checks could not be completed." : "",
         inspection.omittedEllipseCount ? `COCO JSON omits ${inspection.omittedEllipseCount} ellipse(s); masks include all shapes.` : ""];
       if (!confirm(`${details.filter(Boolean).join("\n")}\n\nExport this batch anyway?`)) return;
     }
-    const { blob } = await buildProjectExport(exportOptions);
+    const { blob } = await batch.build();
     const url = URL.createObjectURL(blob);
     const link = document.createElement("a");
     link.href = url;

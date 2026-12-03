@@ -4,30 +4,20 @@ import { lstat, mkdir, open, readFile, readdir, realpath, rename, rmdir, unlink 
 import path from "node:path";
 import { pipeline } from "node:stream/promises";
 import { pickProjectFolder } from "./project-folder-picker.js";
-import { readStoredClassCatalog } from "../src/model/class-catalog.js";
-import { validateSessionSnapshot } from "../src/session/session-snapshot.js";
+import { createProjectManifestRepository } from "./project-manifest-repository.js";
+import { checked, failure, invalid } from "./project-storage-errors.js";
+import {
+  isObject, isStorageId as validId, isPixelSize as validSize, isImageDigest as validDigest,
+  validateBatchMetadata, validateDocumentMetadata, validateSessionMetadata,
+} from "../src/session/project-schema.js";
 import { inspectSource } from "../src/image/source-format.js";
 
-const isObject = value => value !== null && typeof value === "object" && !Array.isArray(value);
-const validId = value => typeof value === "string" && /^[A-Za-z0-9_-]{1,100}$/.test(value)
-  && !["__proto__", "constructor", "prototype"].includes(value);
 const validFolderName = value => typeof value === "string" && value.length > 0 && value.length <= 120
   && value === value.trim() && !/[<>:"/\\|?*\u0000-\u001f\u007f]/.test(value) && !/[. ]$/.test(value)
   && !/^(?:CON|PRN|AUX|NUL|COM[1-9¹²³]|LPT[1-9¹²³])(?:\.|$)/i.test(value)
   && ![".", "..", ".server-lock", "projects.json"].includes(value.toLowerCase());
-const validDigest = value => typeof value === "string" && /^[a-f0-9]{64}$/.test(value);
 const own = (object, key) => Object.hasOwn(object, key) ? object[key] : undefined;
-const validSize = value => isObject(value) && Number.isSafeInteger(value.width) && value.width > 0
-  && Number.isSafeInteger(value.height) && value.height > 0;
 const inside = (root, target) => target === root || target.startsWith(root + path.sep);
-const failure = (status, name, message) => Object.assign(new Error(message), { status, name });
-const invalid = message => { throw failure(400, "ProjectStorageDataError", message); };
-const checked = (validate, ...values) => {
-  try { return validate(...values); } catch (error) { invalid(error.message); }
-};
-const requireRevision = value => {
-  if (!Number.isSafeInteger(value) || value < 0 || !Number.isSafeInteger(value + 1)) invalid("A valid expected revision is required.");
-};
 
 // Early version 1 projects stored every original as <id>.png and omitted the format.
 function storedFormat(record) {
@@ -50,43 +40,9 @@ function originalFilename(projectId, imageId, record) {
   return format === "png" ? `${imageId}.png` : `${projectId}.${imageId}.${format}`;
 }
 
-function validateSession(value, { allowEmpty = true } = {}) {
-  if (!isObject(value) || value.schemaVersion !== 1 || !Number.isFinite(value.savedAt) || value.savedAt < 0) {
-    invalid("The saved session metadata is invalid.");
-  }
-  if (value.image === null && allowEmpty) {
-    checked(validateSessionSnapshot, value.snapshot);
-    return;
-  }
-  const image = value.image;
-  if (!validSize(image) || !validId(image.id) || typeof image.fileName !== "string" || !image.fileName.trim()
-    || typeof image.fileType !== "string" || !Number.isFinite(image.lastModified) || Object.hasOwn(image, "blob")) {
-    invalid("The saved image metadata is invalid.");
-  }
-  checked(validateSessionSnapshot, value.snapshot, image);
-}
-
-function validateBatch(value) {
-  const statuses = new Set(["not-started", "in-progress", "complete"]);
-  if (!isObject(value) || value.version !== 1 || !validId(value.id) || typeof value.name !== "string"
-    || !value.name.trim() || value.name.length > 160 || !Array.isArray(value.items)) invalid("The image batch is invalid.");
-  const ids = new Set();
-  for (const item of value.items) {
-    if (!isObject(item) || !validId(item.id) || ids.has(item.id) || typeof item.name !== "string" || !item.name.trim()
-      || !statuses.has(item.status) || !Number.isSafeInteger(item.annotationCount) || item.annotationCount < 0
-      || (Object.hasOwn(item, "thumbnailUrl") && (typeof item.thumbnailUrl !== "string" || item.thumbnailUrl.length > 100000
-        || !/^data:image\/png;base64,[A-Za-z0-9+/]+=*$/.test(item.thumbnailUrl)))) invalid("The image queue is invalid.");
-    ids.add(item.id);
-  }
-  if (value.activeId !== null && !ids.has(value.activeId)) invalid("The active image is missing from the queue.");
-}
-
-function validateDocument(document) {
-  if (!isObject(document) || !validId(document.id) || !validSize(document.displaySize) || !validDigest(document.imageDigest)) {
-    invalid("The saved image document is invalid.");
-  }
-  validateSession(document.session, { allowEmpty: false });
-}
+const validateSession = value => checked(validateSessionMetadata, value);
+const validateBatch = value => checked(validateBatchMetadata, value);
+const validateDocument = value => checked(validateDocumentMetadata, value);
 
 function initialManifest(id, name) {
   return { format: "segmentation-local-project", version: 1, id, name,
@@ -364,6 +320,10 @@ export function createLocalProjectService(options = {}) {
     return record;
   }
 
+  function writeManifest(id, manifest) {
+    return atomicJson(path.join(folder(id), "project.json"), manifest);
+  }
+
   async function publish(id, previous, next) {
     const references = new Map();
     for (const document of Object.values(next.documents)) references.set(document.session.image.id,
@@ -376,7 +336,7 @@ export function createLocalProjectService(options = {}) {
       .map(([imageId, record]) => ({
         filename: originalFilename(previous.id, imageId, record), storageKey: record.storageKey,
       }));
-    await atomicJson(path.join(folder(id), "project.json"), next);
+    await writeManifest(id, next);
     for (const imageId of references.keys()) staged.get(id)?.delete(imageId);
     const images = path.join(folder(id), "images");
     for (const { filename, storageKey } of removed) {
@@ -487,6 +447,8 @@ export function createLocalProjectService(options = {}) {
     response.end(JSON.stringify(value));
   }
 
+  const manifests = createProjectManifestRepository({ serial, readManifest, writeManifest, publish });
+
   async function handle(request, response) {
     try {
       checkRequest(request);
@@ -575,54 +537,8 @@ export function createLocalProjectService(options = {}) {
         throw failure(405, "ProjectRequestError", "Unsupported project operation.");
       }
       const body = await jsonBody(request);
-      const result = await serial(id, async () => {
-        const manifest = await readManifest(id);
-        if (section === "preferences") {
-          const value = body.value;
-          if (!isObject(value) || Object.keys(value).some(key => key !== "activeClass")
-            || (value.activeClass !== null && (typeof value.activeClass !== "string" || value.activeClass.length > 1024))) invalid("Invalid active class preference.");
-          if (value.activeClass !== null) {
-            let choice;
-            try { choice = JSON.parse(value.activeClass); } catch { invalid("Invalid active class preference."); }
-            if (!isObject(choice) || choice.version !== 1 || !Number.isSafeInteger(choice.id) || choice.id < 0
-              || typeof choice.name !== "string" || !choice.name.trim()) invalid("Invalid active class preference.");
-          }
-          await atomicJson(path.join(folder(id), "project.json"), { ...manifest, preferences: value });
-          return { value };
-        }
-        requireRevision(body.expectedRevision);
-        if (manifest[section].revision !== body.expectedRevision) {
-          if (section === "catalog") throw failure(409, "ClassCatalogConflictError", "Another tab changed the class catalog. Reload it before saving.");
-          throw failure(409, section === "batch" ? "ProjectConflictError" : "SessionConflictError", "Another tab changed the saved project. Reload before saving over it.");
-        }
-        let value = request.method === "DELETE" ? null : body.value;
-        const next = structuredClone(manifest);
-        if (section === "batch") {
-          validateBatch(value);
-          if (!Array.isArray(body.documents || [])) invalid("Project documents must be an array.");
-          const supplied = new Map();
-          const items = new Map(value.items.map(item => [item.id, item]));
-          for (const document of body.documents || []) {
-            validateDocument(document);
-            if (!items.has(document.id) || supplied.has(document.id)) invalid("Saved documents must appear exactly once in the image list.");
-            supplied.set(document.id, document);
-          }
-          const documents = {};
-          for (const item of value.items) {
-            const document = supplied.get(item.id) || own(manifest.documents, item.id);
-            if (!document) invalid("A document is missing from the image batch.");
-            validateDocument(document);
-            if (document.session.snapshot.annotations.length !== item.annotationCount) invalid("The image queue's annotation count does not match the document.");
-            documents[item.id] = document;
-          }
-          next.documents = documents;
-        } else if (section === "session" && value !== null) validateSession(value);
-        else if (section === "catalog") value = checked(readStoredClassCatalog, value);
-        const revision = body.expectedRevision + 1;
-        next[section] = { revision, value };
-        await publish(id, manifest, next);
-        return { revision };
-      });
+      const change = request.method === "DELETE" ? { ...body, value: null } : body;
+      const result = await manifests.write(id, section, change);
       send(response, 200, result);
     } catch (error) {
       if (response.headersSent) { response.destroy(error); return; }

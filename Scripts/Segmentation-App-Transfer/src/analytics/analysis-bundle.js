@@ -1,22 +1,13 @@
 import { measurementUnits, normalizeCalibration, resultsCsv } from "./analytics-data.js";
 
+import {
+  MAX_ARCHIVE_BYTES, crc32, sha256, validateBundleFileSize, validateBundleMetadata, validateBundlePng,
+} from "./analysis-bundle-format.js";
+
 const encoder = new TextEncoder();
 const ZIP32_LIMIT = 0xffffffff;
-const PNG_SIGNATURE = [137, 80, 78, 71, 13, 10, 26, 10];
-const crcTable = Uint32Array.from({ length: 256 }, (_, index) => {
-  let value = index;
-  for (let bit = 0; bit < 8; bit += 1) value = (value >>> 1) ^ ((value & 1) ? 0xedb88320 : 0);
-  return value >>> 0;
-});
-
-function crc32(bytes) {
-  let value = 0xffffffff;
-  for (const byte of bytes) value = (value >>> 8) ^ crcTable[(value ^ byte) & 255];
-  return (value ^ 0xffffffff) >>> 0;
-}
-
 /** Write a ZIP32 archive using the stored (uncompressed) method for every entry. */
-export function createStoredZip(entries, { allowFolders = false } = {}) {
+export function createStoredZip(entries, { allowFolders = false, maxBytes = ZIP32_LIMIT - 1 } = {}) {
   if (typeof allowFolders !== "boolean") throw new TypeError("Archive folder support must be true or false.");
   if (!Array.isArray(entries) || !entries.length || entries.length >= 0xffff) {
     throw new Error("The analysis archive must contain between 1 and 65,534 files.");
@@ -61,6 +52,7 @@ export function createStoredZip(entries, { allowFolders = false } = {}) {
   if (directorySize >= ZIP32_LIMIT || directoryOffset + directorySize + 22 >= ZIP32_LIMIT) {
     throw new Error("The analysis archive exceeds the ZIP size limit.");
   }
+  if (directoryOffset + directorySize + 22 > maxBytes) throw new Error("The archive exceeds its supported size limit.");
   const contents = [];
   const directory = [];
   let offset = 0;
@@ -105,20 +97,6 @@ export function createStoredZip(entries, { allowFolders = false } = {}) {
   return new Blob([...contents, ...directory, end], { type: "application/zip" });
 }
 
-function validatePng(bytes, name, size = null) {
-  if (bytes.length < 33 || !PNG_SIGNATURE.every((byte, index) => bytes[index] === byte)) {
-    throw new Error(`The ${name} is not a PNG image.`);
-  }
-  const header = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
-  if (header.getUint32(8) !== 13 || header.getUint32(12) !== 0x49484452 ||
-      header.getUint32(16) === 0 || header.getUint32(20) === 0) {
-    throw new Error(`The ${name} has an invalid PNG header.`);
-  }
-  if (size && (header.getUint32(16) !== size.width || header.getUint32(20) !== size.height)) {
-    throw new Error("The analyzed mask dimensions do not match this analysis.");
-  }
-}
-
 function maskBytes(source, size) {
   if (typeof source !== "string" || !source.startsWith("data:image/png;base64,")) {
     throw new Error("The exact analyzed mask PNG is unavailable.");
@@ -127,42 +105,28 @@ function maskBytes(source, size) {
   if (!encoded || encoded.length % 4 !== 0 || !/^[A-Za-z0-9+/]*={0,2}$/.test(encoded)) {
     throw new Error("The analyzed mask PNG has invalid base64 data.");
   }
+  const padding = encoded.endsWith("==") ? 2 : encoded.endsWith("=") ? 1 : 0;
+  validateBundleFileSize("mask.png", encoded.length / 4 * 3 - padding);
   const bytes = Uint8Array.from(atob(encoded), (character) => character.charCodeAt(0));
-  validatePng(bytes, "analyzed mask", size);
+  validateBundlePng(bytes, "mask.png", size);
   return bytes;
 }
 
 async function fileRecord(bytes) {
-  if (!globalThis.crypto?.subtle) throw new Error("File verification is unavailable in this browser.");
-  const digest = new Uint8Array(await globalThis.crypto.subtle.digest("SHA-256", bytes));
-  return {
-    sha256: Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join(""),
-    bytes: bytes.byteLength,
-  };
+  return { sha256: await sha256(bytes), bytes: bytes.byteLength };
 }
 
 export async function createAnalysisBundle({
   result, inputMaskPng, image, label, calibration, analyzedAt, exportedAt,
   selectedStrand = null, reportPng, renderingProvenance = null,
 }) {
-  if (!result || result.schema_version !== 1 || result.unit !== "px" ||
-      !Array.isArray(result.per_strand) || !result.summary ||
-      !image || !Number.isInteger(image.width) || image.width <= 0 ||
-      !Number.isInteger(image.height) || image.height <= 0 ||
-      result.width !== image.width || result.height !== image.height) {
+  if (result?.schema_version !== 1 || !Array.isArray(result.per_strand) || !image) {
     throw new Error("A complete, matching analysis is required to export a bundle.");
   }
-  if (!result.provenance || typeof result.provenance !== "object" ||
-      Array.isArray(result.provenance) || !Object.keys(result.provenance).length) {
-    throw new Error("Software and settings details are unavailable. Run analytics again before exporting a bundle.");
-  }
-  if (![analyzedAt, exportedAt].every((value) => typeof value === "string" && Number.isFinite(Date.parse(value)))) {
-    throw new Error("The analysis and export dates are required.");
-  }
-  if (label != null && typeof label !== "string") throw new Error("The analysis label filter is invalid.");
   if (!(reportPng instanceof Blob) || reportPng.type !== "image/png") {
     throw new Error("The analysis report PNG is unavailable.");
   }
+  validateBundleFileSize("report.png", reportPng.size);
   const normalizedCalibration = calibration == null ? null : normalizeCalibration(calibration, image);
   if (calibration != null && !normalizedCalibration) throw new Error("The analysis calibration is invalid.");
 
@@ -172,7 +136,7 @@ export async function createAnalysisBundle({
     analyzed_at: analyzedAt,
     exported_at: exportedAt,
     image,
-    label_filter: label || null,
+    label_filter: label === "" || label == null ? null : label,
     calibration: normalizedCalibration,
     units: measurementUnits(normalizedCalibration),
     selected_strand_id: selectedStrand,
@@ -183,18 +147,22 @@ export async function createAnalysisBundle({
       summary: result.summary, per_strand: result.per_strand,
     },
   }));
-  const mask = maskBytes(inputMaskPng, image);
-  const csv = encoder.encode(resultsCsv(result, normalizedCalibration));
+  const mask = maskBytes(inputMaskPng, metadata.image);
+  const csv = encoder.encode(resultsCsv(metadata.measurements, metadata.calibration));
+  validateBundleFileSize("results.csv", csv.byteLength);
   const report = new Uint8Array(await reportPng.arrayBuffer());
-  validatePng(report, "analysis report");
+  validateBundlePng(report, "report.png");
   const [maskRecord, csvRecord, reportRecord] = await Promise.all([
     fileRecord(mask), fileRecord(csv), fileRecord(report),
   ]);
   metadata.files = { "mask.png": maskRecord, "results.csv": csvRecord, "report.png": reportRecord };
+  await validateBundleMetadata(metadata);
+  const json = encoder.encode(`${JSON.stringify(metadata, null, 2)}\n`);
+  validateBundleFileSize("analysis.json", json.byteLength);
   return createStoredZip([
     { name: "mask.png", data: mask },
     { name: "results.csv", data: csv },
-    { name: "analysis.json", data: encoder.encode(`${JSON.stringify(metadata, null, 2)}\n`) },
+    { name: "analysis.json", data: json },
     { name: "report.png", data: report },
-  ]);
+  ], { maxBytes: MAX_ARCHIVE_BYTES });
 }

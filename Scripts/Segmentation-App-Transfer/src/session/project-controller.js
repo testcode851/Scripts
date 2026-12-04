@@ -1,7 +1,7 @@
 export function createProjectController({
   store, capture, summarizeDocument, prepareDocument, commitDocument, prepareFile,
   clearDocument = () => {},
-  legacyAutosave, canLeave = () => "", canComplete = canLeave, canSave = () => !canLeave(),
+  legacyAutosave, savePreferences = () => {}, canLeave = () => "", canComplete = canLeave, canSave = () => !canLeave(),
   onState = () => {}, onBusy = () => {}, onLayout = () => {},
   exportDocuments = async () => {}, createId = () => crypto.randomUUID(),
   setTimeoutFn = setTimeout, clearTimeoutFn = clearTimeout, delay = 30000,
@@ -378,7 +378,11 @@ export function createProjectController({
   }
   return {
     initialize, addFiles, select, complete, rename, exportBatch, closeCurrent, remove, clearBatch, notifyChange, flush,
-    prepareToLeave: () => exclusive(async () => { await saveBeforeLeaving(); return true; }),
+    prepareToLeave: () => exclusive(async () => {
+      await saveBeforeLeaving();
+      await savePreferences();
+      return true;
+    }),
     retry() {
       if (!project) return legacyAutosave.retry();
       if (failure?.name === "ProjectConflictError") return Promise.resolve(false);

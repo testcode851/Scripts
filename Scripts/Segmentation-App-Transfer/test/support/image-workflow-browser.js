@@ -154,10 +154,60 @@ export async function runImageWorkflow(parent) {
   return project.id;
 }
 
-export async function checkReopenedUi() {
+export async function checkReopenedUi(annotationCount = 1) {
   await waitFor(() => document.documentElement.dataset.appReady === "true"
     && document.getElementById("metaImageName").textContent === "faint.tif", "Reopen active TIFF from project");
   check(document.getElementById("blackLevel").value === "30000", "Restored black level control");
   check(document.getElementById("whiteLevel").value === "30014", "Restored white level control");
-  check(document.getElementById("labelListCount").textContent === "1", "Restored outline count");
+  check(document.getElementById("labelListCount").textContent === String(annotationCount), "Restored outline count");
+  check(document.getElementById("projectImageCount").textContent === String(fixtures.length), "Restored batch size");
+}
+
+function showCloseProject() {
+  if (document.getElementById("projectDrawer").hidden) document.getElementById("projectDrawerToggle").click();
+  const close = document.getElementById("localProjectClose");
+  check(close?.getClientRects().length && !close.disabled, "Close project is available in the Images panel");
+  return close;
+}
+
+async function duplicateOutline(expectedCount) {
+  document.querySelector('[data-annotation-id="strand"]').click();
+  document.getElementById("duplicateSelectedAnnotation").click();
+  await waitFor(() => document.getElementById("labelListCount").textContent === String(expectedCount), "Duplicate outline before closing");
+}
+
+export async function editAndCloseProject() {
+  await duplicateOutline(2);
+  showCloseProject().click();
+}
+
+export async function openStandaloneImage() {
+  check(document.getElementById("localProjectName").textContent === "No project open", "Closed project");
+  check(document.getElementById("labelListCount").textContent === "0", "Empty editor after closing project");
+  const fixture = fixtureFile(fixtures[2]);
+  choose("imageInput", new File([fixture], "separate.png", { type: fixture.type }));
+  await waitFor(() => document.getElementById("metaImageName").textContent === "separate.png", "Open a standalone image");
+  check(document.getElementById("projectImageCount").textContent === "0", "Standalone file is outside the batch");
+}
+
+export async function checkFailedClose() {
+  await duplicateOutline(3);
+  const projectUrl = location.href;
+  const fetch = window.fetch;
+  const error = "Test project write failed";
+  window.fetch = (url, options) => {
+    if (options?.method === "PUT" && String(url).endsWith("/batch")) {
+      return Promise.resolve(Response.json({ error: { message: error } }, { status: 503 }));
+    }
+    return fetch(url, options);
+  };
+  try {
+    showCloseProject().click();
+    await waitFor(() => document.getElementById("autosaveStatus").textContent.includes(error), "Show failed save");
+    check(location.href === projectUrl && document.getElementById("localProjectName").textContent === "image-workflow",
+      "Failed save keeps project open");
+    check(document.getElementById("labelListCount").textContent === "3", "Failed save keeps unsaved annotations in the editor");
+  } finally {
+    window.fetch = fetch;
+  }
 }

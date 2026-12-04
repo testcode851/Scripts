@@ -407,5 +407,3 @@ def make_blob_edges(size=1200, width_px=77, n_strands=4, n_blobs=40,
             mask[rr, cc] = 1
         y += width_px + spacing
     return mask
-
-

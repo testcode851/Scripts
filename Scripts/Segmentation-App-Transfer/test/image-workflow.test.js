@@ -39,7 +39,7 @@ for (const fixture of fixtures.filter(file => file.depth === 16)) {
 // Set ANNOTATION_TEST_BROWSER to a Chrome/Edge executable to exercise actual canvas,
 // image codecs, controls, disk storage and reload through the app's HTTP entry point.
 const executable = process.env.ANNOTATION_TEST_BROWSER;
-test("browser image workflow preserves original bytes, geometry, display and mask", {
+test("browser image workflow preserves originals, masks and edits across closing and reopening a project", {
   skip: !executable && "Set ANNOTATION_TEST_BROWSER to a Chromium executable",
   timeout: 60000,
 }, async t => {
@@ -98,8 +98,7 @@ test("browser image workflow preserves original bytes, geometry, display and mas
       socket.send(JSON.stringify({ id, method, params }));
     });
   }
-  async function runPage(url, expression) {
-    await send("Page.navigate", { url });
+  async function waitForApp(url) {
     const navigationDeadline = Date.now() + 10000;
     let ready = false;
     while (!ready && Date.now() < navigationDeadline) {
@@ -111,15 +110,31 @@ test("browser image workflow preserves original bytes, geometry, display and mas
       catch (error) { if (!/context/i.test(error.message)) throw error; }
       if (!ready) await delay(50);
     }
-    assert.ok(ready, "The app did not finish opening " + url);
+    if (!ready) {
+      const state = await evaluate("[location.href, document.querySelector('#projectDrawerStatus')?.textContent, document.querySelector('#autosaveStatus')?.textContent]");
+      assert.fail("The app did not finish opening " + url + ": " + JSON.stringify(state));
+    }
+  }
+  async function evaluate(expression) {
     const evaluated = await send("Runtime.evaluate", { expression, awaitPromise: true, returnByValue: true });
     assert.equal(evaluated.exceptionDetails, undefined,
       evaluated.exceptionDetails?.exception?.description || evaluated.exceptionDetails?.text);
     return evaluated.result.value;
   }
+  async function runPage(url, expression) {
+    await send("Page.navigate", { url });
+    await waitForApp(url);
+    return evaluate(expression);
+  }
   await send("Runtime.enable");
   const module = "import('/test/support/image-workflow-browser.js')";
   const projectId = await runPage(origin, `${module}.then(m => m.runImageWorkflow(${JSON.stringify(workspace)}))`);
-  await runPage(origin + "/?project=" + encodeURIComponent(projectId), module + ".then(m => m.checkReopenedUi())");
+  const projectUrl = origin + "/?project=" + encodeURIComponent(projectId);
+  await runPage(projectUrl, module + ".then(m => m.checkReopenedUi())");
+  await evaluate(module + ".then(m => m.editAndCloseProject())");
+  await waitForApp(origin);
+  await evaluate(module + ".then(m => m.openStandaloneImage())");
+  await runPage(projectUrl, module + ".then(m => m.checkReopenedUi(2))");
+  await evaluate(module + ".then(m => m.checkFailedClose())");
   assert.deepEqual(errors, []);
 });

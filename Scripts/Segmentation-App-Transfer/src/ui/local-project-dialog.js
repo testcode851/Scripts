@@ -7,7 +7,7 @@ export function createLocalProjectDialog({
   onBrowse = async () => null,
   canChange = () => "",
 } = {}) {
-  const ids = ["Manage", "Name", "Folder", "Dialog", "OpenFolder", "BrowseOpen",
+  const ids = ["Manage", "Close", "Name", "Folder", "Dialog", "OpenFolder", "BrowseOpen",
     "NewName", "Location", "BrowseLocation", "Destination", "CreateForm", "Create",
     "Open", "Cancel", "Error", "Status"];
   const elements = Object.fromEntries(ids.map(id => [id, documentRoot.getElementById(`localProject${id}`)]));
@@ -42,6 +42,7 @@ export function createLocalProjectDialog({
     if (elements.Open) elements.Open.disabled = busy || !elements.OpenFolder?.value.trim();
     if (elements.Cancel) elements.Cancel.disabled = working;
     if (elements.Manage) elements.Manage.disabled = externalBusy;
+    if (elements.Close) elements.Close.disabled = busy;
     if (elements.Destination) {
       elements.Destination.textContent = destination();
       elements.Destination.hidden = !elements.Destination.textContent;
@@ -138,6 +139,7 @@ export function createLocalProjectDialog({
   function render({ name = "No project open", folder = "", busy = false } = {}) {
     if (disposed) return;
     if (elements.Name) elements.Name.textContent = name;
+    if (elements.Close) elements.Close.hidden = !folder;
     if (elements.Folder) {
       elements.Folder.textContent = folder;
       elements.Folder.hidden = !folder;

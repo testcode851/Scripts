@@ -76,7 +76,11 @@ select an existing project folder. A location can also be pasted into the dialog
 The full destination appears before creation. No shared parent folder is required
 or created automatically. The drawer displays the actual folder name and path. Switching
 projects saves the current work first and reloads the editor for the selected
-project. The base app URL starts with no project open and creates no default
+project. To leave a project, choose **Images → Close project** beside **Open**.
+This saves your work and returns you to an empty editor. Use **Open** on the top
+toolbar to open a single image from another folder. Use **Images → Open** to
+reopen the saved batch and resume where you left off.
+The base app URL starts with no project open and creates no default
 project. Regular **Open** and **Open JSON** still allow temporary annotation,
 with autosave off. Export temporary work to keep it, or create a project to save
 the current image, annotations, calibration, classes, and active class choice.

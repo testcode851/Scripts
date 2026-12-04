@@ -192,13 +192,23 @@ let leavingLocalProject = false;
 let pendingLocalProject = null;
 document.body.inert = true;
 
+function localProjectUrl(id) {
+  const url = new URL(location.href);
+  if (id) url.searchParams.set("project", id);
+  else url.searchParams.delete("project");
+  return url.href;
+}
+
+function navigateToLocalProject(id) {
+  leavingLocalProject = true;
+  location.assign(localProjectUrl(id));
+}
+
 async function openRequestedProject() {
   const dialog = document.getElementById("projectOpenErrorDialog");
   const message = document.getElementById("projectOpenError");
   const retry = document.getElementById("projectOpenRetry");
-  const standaloneUrl = new URL(location.href);
-  standaloneUrl.searchParams.delete("project");
-  document.getElementById("projectOpenStandalone").href = standaloneUrl.href;
+  document.getElementById("projectOpenStandalone").href = localProjectUrl(null);
   dialog.addEventListener("cancel", event => event.preventDefault());
 
   for (;;) {
@@ -220,9 +230,7 @@ async function openRequestedProject() {
 
 await openRequestedProject();
 if (localProjectClient.info) {
-  const projectUrl = new URL(location.href);
-  projectUrl.searchParams.set("project", localProjectClient.info.id);
-  window.history.replaceState(window.history.state, "", projectUrl.href);
+  window.history.replaceState(window.history.state, "", localProjectUrl(localProjectClient.info.id));
 }
 // Keep classes in memory until the user creates a project.
 let temporaryCatalog = { revision: 0, value: null };
@@ -1457,6 +1465,7 @@ function projectNavigationGuard() {
 
 projectController = createProjectController({
   store: createProjectStore(), legacyAutosave: legacySessionAutosave,
+  savePreferences: () => localProjectClient.flushPreferences(),
   initialName: localProjectClient.info?.name || "Image batch",
   canLeave: projectNavigationGuard,
   canSave: canSaveDocument,
@@ -1577,7 +1586,6 @@ async function changeLocalProject({ folder, name, location: parentFolder }) {
     && !confirm("Opening this project will discard your temporary work. Export it or create a new project to keep it. Continue opening the saved project?")) {
     throw new Error("Your temporary work is still open.");
   }
-  await localProjectClient.flushPreferences();
   if (!folder && (pendingLocalProject?.name !== name || pendingLocalProject?.location !== parentFolder)) {
     pendingLocalProject = { ...await localProjectClient.create(name, parentFolder), location: parentFolder };
   }
@@ -1602,10 +1610,7 @@ async function changeLocalProject({ folder, name, location: parentFolder }) {
     await destinationClient.flushPreferences();
   }
   await localProjectClient.activate(selectedId);
-  const destination = new URL(location.href);
-  destination.searchParams.set("project", selectedId);
-  leavingLocalProject = true;
-  location.assign(destination.href);
+  navigateToLocalProject(selectedId);
 }
 localProjectDialog = createLocalProjectDialog({
   onBrowse: purpose => localProjectClient.browse(purpose),
@@ -1615,6 +1620,9 @@ localProjectDialog = createLocalProjectDialog({
 });
 localProjectDialog.render(localProjectClient.info || {});
 document.getElementById("localProjectManage").addEventListener("click", () => localProjectDialog.open());
+document.getElementById("localProjectClose").addEventListener("click", async () => {
+  if (localProjectClient.info && await projectController.prepareToLeave()) navigateToLocalProject(null);
+});
 // Prompt for a project folder before the queue handles Add images.
 document.getElementById("projectAddImages").addEventListener("click", event => {
   if (localProjectClient.info) return;
@@ -1638,6 +1646,7 @@ document.addEventListener("visibilitychange", () => {
   }
 });
 window.addEventListener("pagehide", () => sessionAutosave.flush());
+window.addEventListener("pageshow", () => { leavingLocalProject = false; });
 window.addEventListener("beforeunload", (event) => {
   if (leavingLocalProject) return;
   sessionAutosave.flush();
